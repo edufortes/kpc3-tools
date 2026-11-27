@@ -1,7 +1,7 @@
 # kpc3-tools
 
 Command-line tools to factory-reset, configure, back up, restore and set the clock of a
-**Kantronics KPC-3 Plus** TNC over its serial port. Tested against firmware **8.3** and **9.1** (see
+**Kantronics KPC-3 Plus** TNC over its serial port. Tested against firmware **8.3**, **9.0N** and **9.1** (see
 [Firmware versions](#firmware-versions)).
 
 - `kpc3-setup.py`: factory reset plus a ready-made setup: APRS fill-in digipeater (with
@@ -80,7 +80,7 @@ What a setup run does:
 | `--txdelay` | firmware (30) | TXDELAY in 10 ms units |
 | `--no-restore` | | Skip the factory reset and apply the settings on top |
 | `--dry-run` | | Only print the commands (does a soft `RESET` to read the firmware) |
-| `--firmware VER` | | With `--dry-run`: plan for `8.3` or `9.1` without a TNC (port `-`) |
+| `--firmware VER` | | With `--dry-run`: plan for `8.3`, `9.0N` or `9.1` without a TNC (port `-`) |
 | `--dwait MS` | 0 | `fillin`, `wide`: delay before repeating, 0 to 2550 ms |
 | `--uidupe SECS` | 30 | `fillin`, `wide`, 9.x only: UIDIGI duplicate window, 0 to 255 s |
 | `--alias` | none | `digi`, `wide`: `MYALIAS`, a second name stations can digipeat through |
@@ -229,7 +229,7 @@ The beacon uses the location-text beacon (`LT 1` / `LTP 1` / `BLT 1`), not
 `BTEXT`. `BTEXT` beacons are always sent to the destination `BEACON`, while `LTP`
 lets you set the proper APRS destination and path, e.g.
 `N0CALL-10>APN391,WIDE2-1`. It works without a GPS connected. The destination is
-the Kantronics tocall for the firmware found: `APN383` on 8.3, `APN391` on 9.1.
+the Kantronics tocall for the firmware found: `APN383` on 8.3, `APN390` on 9.0N, `APN391` on 9.1.
 
 ## kpc3-backup.py: backup and restore
 
@@ -311,6 +311,21 @@ Parameters in 9.1 that 8.3 does not have (from real `DISPLAY` dumps):
 Tested on a 9.1 TNC: setup (`fillin`, `fillin-beacon`, `wide`), remote control
 (enable, change password, disable), backup, restore, the backup-restore-backup
 round trip, and restoring an 8.3 backup onto 9.1 with `--force`.
+
+9.0N has every 9.1 parameter above plus `UISSID` (restore only). Tested on a
+9.0N TNC: `fillin-beacon` setup straight from the factory state, and backup.
+
+### Firmware 9.0N notes
+
+- The version has a letter suffix: banner `KANTRONICS KPC3PMX VERSION 9.0N`,
+  `VERSION` answers e.g. `KPC3PMX-D62703122-9.0N`. Backups are named `...-9.0N-...`,
+  the beacon tocall is `APN390`.
+- `RESTORE DEFAULT` is refused in `NEWUSER` mode (`Command not available in
+  NEWUSER mode`); the tools switch to `INTFACE TERMINAL` and reset first.
+- A new TNC can sit at `ENTER YOUR CALLSIGN=>` (autobaud already done) and answer
+  nothing else; `kpc3-setup.py` answers it with the given callsign, backup and
+  `show` stop with a hint to run the setup.
+- `PBBS 0` reboots the TNC, as on 9.1; settings sent before it are kept.
 
 ### Firmware 9.1 notes
 

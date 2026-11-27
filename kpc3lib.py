@@ -64,13 +64,25 @@ class TNC:
         self.open(baud)
         self.ser.reset_input_buffer()
         self.ser.write(b"\r")
-        return "cmd:" in self.read_for(1.0, until=["cmd:"])
+        self.last_probe = self.read_for(1.0, until=["cmd:", "CALLSIGN=>"])
+        return "cmd:" in self.last_probe
 
-    def find(self, preferred):
+    def answer_callsign(self, mycall):
+        """A new or freshly reset TNC that already did autobaud waits at
+        'ENTER YOUR CALLSIGN=>' and answers nothing else."""
+        if not mycall:
+            raise TNCError(f"TNC on {self.port} is at its factory 'ENTER YOUR CALLSIGN' "
+                           "prompt (nothing configured yet): run kpc3-setup.py first")
+        self.log(f"TNC asks for callsign, sending {mycall}")
+        self.ser.write(mycall.encode() + b"\r")
+        self.read_for(3, until=["cmd:"])
+        return self.probe(self.baud)
+
+    def find(self, preferred, mycall=None):
         """Locate the TNC's command prompt, whatever state it is in."""
         bauds = [preferred] + [b for b in BAUDS if b != preferred]
         for baud in bauds:
-            if self.probe(baud):
+            if self.probe(baud) or ("CALLSIGN=>" in self.last_probe and self.answer_callsign(mycall)):
                 self.log(f"TNC found at {baud} baud")
                 return
         # Maybe in KISS mode or a connected/converse session: try to break out
@@ -142,7 +154,16 @@ class TNC:
 
     def factory_reset(self, baud, mycall):
         self.log("> RESTORE DEFAULT")
+        self.ser.reset_input_buffer()
         self.ser.write(b"RESTORE DEFAULT\r")
+        if "NEWUSER" in self.read_for(2, until=["cmd:"]):
+            # 9.0 refuses it in the factory NEWUSER mode (9.1 does not)
+            self.log("RESTORE DEFAULT refused in NEWUSER mode, switching to TERMINAL first")
+            self.cmd("INTFACE TERMINAL")
+            self.reset()
+            self.log("> RESTORE DEFAULT")
+            self.ser.reset_input_buffer()
+            self.ser.write(b"RESTORE DEFAULT\r")
         time.sleep(4)
         self.read_for(1)
         self.open(baud)
@@ -200,7 +221,9 @@ PARAMS_91 = PARAMS_83 | {
     "NETALIAS", "NETBUFFS", "NETCALL", "NETCIRCS", "NETDESTS", "NETLINKS", "NETROUTE",
     "NETUSERS", "PBMAIL", "PBSIZE", "PBUSERS", "RANGE", "UIDUPE",
 }
-KNOWN_PARAMS = {"8.3": PARAMS_83, "9.1": PARAMS_91}
+# 9.0N (banner "VERSION 9.0N") has all of 9.1 plus UISSID
+PARAMS_90 = PARAMS_91 | {"UISSID"}
+KNOWN_PARAMS = {"8.3": PARAMS_83, "9.0N": PARAMS_90, "9.1": PARAMS_91}
 
 
 class Firmware:
@@ -222,7 +245,7 @@ class Firmware:
     @property
     def tocall(self):
         """APRS destination (tocall) of this firmware: Kantronics KPC-3 is APN3 plus
-        the version digits, e.g. APN383 for 8.3, APN391 for 9.1."""
+        the version digits, e.g. APN383 for 8.3, APN390 for 9.0N, APN391 for 9.1."""
         return tocall(self.version)
 
     def supports(self, command):
@@ -234,8 +257,9 @@ class Firmware:
 
 
 def tocall(version):
-    digits = (version or "").replace(".", "")
-    return f"APN3{digits}" if len(digits) == 2 and digits.isdigit() else DEFAULT_TOCALL
+    # 9.0 reports itself as "9.0N": only the two version digits count
+    m = re.match(r"(\d)\.(\d)", version or "")
+    return f"APN3{m.group(1)}{m.group(2)}" if m else DEFAULT_TOCALL
 
 
 DEFAULT_TOCALL = "APN391"  # when the version is unknown: the latest firmware
@@ -243,8 +267,8 @@ DEFAULT_TOCALL = "APN391"  # when the version is unknown: the latest firmware
 
 def version_of(tnc):
     """Firmware version without a reset if possible: VERSION exists on 9.x only
-    (KPC3P-F7FC05160-9.1); older firmware needs the RESET banner."""
-    m = re.search(r"-(\d+\.\d+)\s*$", tnc.cmd("VERSION", check=False, quiet=True))
+    (KPC3P-F7FC05160-9.1, KPC3PMX-D62703122-9.0N); older firmware needs the RESET banner."""
+    m = re.search(r"-(\d+\.\d+[A-Z]*)\s*$", tnc.cmd("VERSION", check=False, quiet=True))
     return m.group(1) if m else parse_banner(tnc.reset())[1]
 
 

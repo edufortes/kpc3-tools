@@ -321,7 +321,7 @@ def run(args):
         return
 
     tnc = TNC(args.port)
-    tnc.find(args.baud)
+    tnc.find(args.baud, None if args.mode == "show" else args.call)
 
     if args.mode == "show":
         tnc.verbose = False
