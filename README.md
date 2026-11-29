@@ -321,7 +321,8 @@ round trip, and restoring an 8.3 backup onto 9.1 with `--force`.
   `VERSION` answers e.g. `KPC3PMX-D62703122-9.0N`. Backups are named `...-9.0N-...`,
   the beacon tocall is `APN390`.
 - `RESTORE DEFAULT` is refused in `NEWUSER` mode (`Command not available in
-  NEWUSER mode`); the tools switch to `INTFACE TERMINAL` and reset first.
+  NEWUSER mode`). 9.1 does the same, seen after a cold start (dead coin cell,
+  new EPROM). The tools switch to `INTFACE TERMINAL` and reset first.
 - A new TNC can sit at `ENTER YOUR CALLSIGN=>` (autobaud already done) and answer
   nothing else; `kpc3-setup.py` answers it with the given callsign, backup and
   `show` stop with a hint to run the setup.

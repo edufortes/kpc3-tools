@@ -157,7 +157,8 @@ class TNC:
         self.ser.reset_input_buffer()
         self.ser.write(b"RESTORE DEFAULT\r")
         if "NEWUSER" in self.read_for(2, until=["cmd:"]):
-            # 9.0 refuses it in the factory NEWUSER mode (9.1 does not)
+            # Refused in the factory NEWUSER mode (seen on 9.0N and 9.1), e.g. after
+            # a cold start from a dead coin cell or a new EPROM
             self.log("RESTORE DEFAULT refused in NEWUSER mode, switching to TERMINAL first")
             self.cmd("INTFACE TERMINAL")
             self.reset()
