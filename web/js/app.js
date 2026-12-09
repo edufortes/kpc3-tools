@@ -1,12 +1,12 @@
 // The page: wizard, connection, terminal/monitor and tools.
 
 import {
-  ConfigError, DEFAULTS, Firmware, MODES, beaconSettings, beaconText, checkCall, formFromDisplay, mask, plan,
-  readBackup, restorePlan, validate,
+  ConfigError, DEFAULTS, Firmware, MODES, beaconSettings, beaconText, checkCall, checkPassword, formFromDisplay, mask,
+  plan, readBackup, restorePlan, validate, weakPassword,
 } from './kpc3.js';
 import {
-  CallsignPromptError, NewuserError, SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readSettings, restore,
-  sendClock, setup, transmitBeacon,
+  CallsignPromptError, NewuserError, SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readRemote, readSettings,
+  remoteControl, restore, sendClock, setup, transmitBeacon,
 } from './tnc.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -31,16 +31,19 @@ const state = {
 // --- form values ---------------------------------------------------------------
 
 const FIELDS = ['call', 'alias', 'traps', 'dwaitMs', 'uidupe', 'cd', 'txdelay', 'lat', 'lon', 'comment', 'path',
-  'interval', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers'];
+  'interval', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers', 'remoteCall', 'remotePass', 'remotePass2'];
+// Never written to the browser's storage
+const SECRET_FIELDS = ['remotePass', 'remotePass2'];
 const STEP_FIELDS = {
-  2: ['call', 'alias', 'traps', 'dwait', 'uidupe', 'cd', 'txdelay', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers'],
+  2: ['call', 'alias', 'traps', 'dwait', 'uidupe', 'cd', 'txdelay', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers',
+    'remoteCall', 'remotePass', 'remotePass2'],
   3: ['lat', 'lon', 'symbol', 'comment', 'path', 'interval'],
 };
 // validate() reports dwait under its own name; the input is dwaitMs
 const INPUT_OF = { dwait: 'dwaitMs', symbol: 'symbolCustom' };
 
 function readForm() {
-  const v = { mode: form.mode.value, beacon: form.beacon.checked };
+  const v = { mode: form.mode.value, beacon: form.beacon.checked, remoteOn: form.remoteOn.checked };
   for (const f of FIELDS) v[f] = form[f].value;
   const preset = form.symbolPreset.value;
   v.symbol = preset === 'custom' ? form.symbolCustom.value : preset;
@@ -53,6 +56,7 @@ function readForm() {
 function writeForm(v) {
   form.mode.value = v.mode;
   form.beacon.checked = Boolean(v.beacon);
+  form.remoteOn.checked = Boolean(v.remoteOn);
   for (const f of FIELDS) form[f].value = v[f] ?? '';
   form.symbolPreset.value = v.symbolPreset || (['/#', '1#', 'S#'].includes(v.symbol) ? v.symbol : 'custom');
   form.symbolCustom.value = v.symbolCustom || v.symbol || '';
@@ -68,6 +72,7 @@ function load() {
 
 function save() {
   const { action, ...v } = readForm();
+  for (const f of SECRET_FIELDS) delete v[f];
   localStorage.setItem(STORE, JSON.stringify(v));
 }
 
@@ -83,6 +88,8 @@ function render() {
   $$('[data-mode]').forEach((el) => { el.hidden = !el.dataset.mode.split(' ').includes(mode); });
   $('[data-symbol-custom]').hidden = v.symbolPreset !== 'custom';
   $('#beacon-fields').hidden = !v.beacon;
+  $('#remote-fields').hidden = !v.remoteOn;
+  $('#remote-pass-help').textContent = passwordHelp(v.remotePass);
   const aprs = MODES[mode].aprs;
   if (aprs) {
     form.comment.placeholder = MODES[mode].comment;
@@ -152,6 +159,8 @@ function render() {
     items.push('Answers WIDE1-1 only');
   } else if (mode === 'digi') {
     items.push(`Repeats frames via ${cfg.call || 'MYCALL'}${cfg.alias ? ` or ${cfg.alias}` : ''}, no APRS digipeating`);
+  } else if (mode === 'kiss') {
+    items.push(`KISS at ${$('#baud').value} baud, for software on a computer; nothing else is set`);
   } else {
     items.push(`Mailbox ${cfg.pbbsCall || '?'}, ${v.pbbsSize} KB`
       + (cfg.pbbsUsers ? `, ${cfg.pbbsUsers} users at once` : ''));
@@ -159,6 +168,10 @@ function render() {
   }
   items.push((aprs ? `DWAIT ${v.dwaitMs || 0} ms, UIDUPE ${v.uidupe} s, ` : '') + `CD ${String(v.cd).toUpperCase()}`);
   if (aprs) items.push(cfg.beacon ? `Beacon every ${v.interval} min via ${cfg.path || 'direct'}` : 'No beacon');
+  if (mode !== 'kiss') {
+    items.push(cfg.remote ? `Remote control via ${cfg.remote}, password of ${v.remotePass.length} characters`
+      : 'No remote control');
+  }
   for (const text of items) {
     const li = document.createElement('li');
     li.textContent = text;
@@ -185,6 +198,7 @@ function updateButtons(hasErrors = Object.keys(validate(readForm()).errors).leng
   $('#restore-go').disabled = state.busy || !connected || !state.restore || !$('#restore-ok').checked
     || (restoreNeedsForce() && !$('#restore-force').checked);
   $('#restore-backup').disabled = state.busy || !connected;
+  for (const id of ['rc-read', 'rc-set', 'rc-off']) $(`#${id}`).disabled = state.busy || !connected;
   $('#term-line').disabled = !connected || state.busy;
   $$('[data-send]').forEach((b) => { b.disabled = !connected || state.busy; });
   $('#connect').disabled = state.busy || !('serial' in navigator);
@@ -355,7 +369,7 @@ async function run(logEl, fn) {
   } catch (e) {
     if (e instanceof NewuserError) showNewuser(true);
     log(`Error: ${e.message}`, 'err');
-    if (!(e instanceof TNCError)) console.error(e);
+    if (!(e instanceof TNCError || e instanceof ConfigError)) console.error(e);
     return undefined;
   } finally {
     state.busy = false;
@@ -448,8 +462,14 @@ $('#apply').addEventListener('click', async () => {
   if (!result) return;
   state.fw = result.fw.params ? result.fw : state.fw;
   showNewuser(false);
+  if (cfg.mode === 'kiss') {
+    log(`Done: the TNC now speaks KISS at ${baud} baud. Disconnect here and use it from your packet software. `
+      + 'To change it again, connect here: the page sends the KISS exit first.', 'ok');
+    setStatus(`${result.fw} at ${baud} baud · KISS mode`, 'ok');
+    return;
+  }
   log(`Done: ${cfg.call} is a ${MODES[cfg.mode].name.toLowerCase()} on firmware ${result.fw}.`, 'ok');
-  const keys = /^(MYCALL|MYALIAS|MYPBBS|INTFACE|ABAUD|DIGIPEAT|UIDIGI|UIDWAIT|UIFLOOD|UITRACE|UIDUPE|HID|DWAIT|CD|BEACON|BTEXT|PBBS|PBUSERS|PTEXT|TXDELAY)\s/;
+  const keys = /^(MYCALL|MYALIAS|MYPBBS|MYREMOTE|INTFACE|ABAUD|DIGIPEAT|UIDIGI|UIDWAIT|UIFLOOD|UITRACE|UIDUPE|HID|DWAIT|CD|BEACON|BTEXT|PBBS|PBUSERS|PTEXT|TXDELAY)\s/;
   for (const line of result.display.split('\n')) if (keys.test(line)) log(mask(line));
   setStatus(`${result.fw} at ${baud} baud · MYCALL ${cfg.call}`, 'ok');
   render();
@@ -628,6 +648,54 @@ $('#restore-wizard').addEventListener('click', () => {
   applyValues(formFromDisplay(state.restore.text), state.restore.name);
 });
 
+// --- remote control ---------------------------------------------------------------------------
+
+function passwordHelp(pw) {
+  if (!pw) return 'Up to 127 printable characters. Never saved by this page and never shown.';
+  return `${pw.length} characters.` + (weakPassword(pw) ? ' Short: every login sends some of its characters in '
+    + 'the clear (amateur radio may not be encrypted). 40 or more random characters is much safer.' : '');
+}
+
+$('#rc-pass').addEventListener('input', () => { $('#rc-help').textContent = passwordHelp($('#rc-pass').value); });
+
+function showRemote({ remote, passLength }) {
+  $('#rc-out').textContent = remote
+    ? `Remote control on: MYREMOTE ${remote}\nRTEXT ${passLength ? `set (${passLength} characters)` : 'empty!'}`
+    : 'Remote control off (no MYREMOTE)';
+  if (remote) $('#rc-call').value = remote;
+}
+
+$('#rc-read').addEventListener('click', async () => {
+  const r = await run($('#tools-log'), async (tnc) => {
+    await tnc.find(Number($('#baud').value));
+    return readRemote(tnc);
+  });
+  if (r) showRemote(r);
+});
+
+$('#rc-set').addEventListener('click', async () => {
+  const r = await run($('#tools-log'), (tnc) => {
+    const call = checkCall($('#rc-call').value, 'remote callsign');
+    const pass = checkPassword($('#rc-pass').value);
+    if (pass !== $('#rc-pass2').value) throw new ConfigError('the two passwords differ');
+    return remoteControl(tnc, call, pass, Number($('#baud').value));
+  });
+  if (!r) return;
+  $('#rc-pass').value = '';
+  $('#rc-pass2').value = '';
+  showRemote(r);
+  log(`Remote control set: ${r.remote}.`, 'ok');
+});
+
+$('#rc-off').addEventListener('click', async () => {
+  if (!confirm('Disable remote control (clear MYREMOTE and RTEXT)?')) return;
+  const r = await run($('#tools-log'), (tnc) => remoteControl(tnc, 'off', null, Number($('#baud').value)));
+  if (r) {
+    showRemote(r);
+    log('Remote control disabled.', 'ok');
+  }
+});
+
 // --- tools ----------------------------------------------------------------------------------
 
 $('#do-backup').addEventListener('click', () => downloadBackup($('#tools-log')));
@@ -689,18 +757,24 @@ function termWrite(text) {
   for (let i = 0; i < parts.length; i++) {
     if (!partial) {
       partial = document.createElement('div');
+      partial.raw = '';
       term.append(partial);
     }
-    partial.textContent += parts[i];
+    partial.raw += parts[i];
+    partial.textContent = maskTerm(partial.raw);
     if (i < parts.length - 1) finishLine(partial);
   }
   while (term.childElementCount > MAX_LINES) term.firstElementChild.remove();
   if ($('#term-scroll').checked) term.scrollTop = term.scrollHeight;
 }
 
+/** mask() for terminal lines, which may start with the prompt: "cmd:RTEXT ..." */
+function maskTerm(text) {
+  return text.startsWith('cmd:') ? `cmd:${mask(text.slice(4))}` : mask(text);
+}
+
 function finishLine(el) {
-  const text = el.textContent;
-  el.textContent = mask(text);
+  const text = el.raw;
   const m = HEADER_RE.exec(text);
   if (m) {
     el.className = 'pkt';

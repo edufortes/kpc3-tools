@@ -3,7 +3,7 @@
 
 import {
   BAUDS, ERROR_MARKS, Firmware, KISS_EXIT, KNOWN_PARAMS, SECRET, baseSettings, beaconSettings, displayParams,
-  ConfigError, LAST, commandsFor, formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion,
+  ConfigError, LAST, checkRemoteCall, commandsFor, remoteSettings, formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion,
   parseVersionModel, tocall,
 } from './kpc3.js';
 
@@ -392,7 +392,40 @@ export async function setup(tnc, cfg, baud) {
   }
   for (const c of keep) await tnc.cmd(c);
   await tnc.cmd('XMITOK ON');
-  return { fw, display: await tnc.display() };
+  const display = await tnc.display();
+  if (cfg.mode === 'kiss') {
+    // Last: from here on the TNC speaks KISS and has no prompt
+    await tnc.cmd('INTFACE KISS');
+    await tnc.write('RESET\r');
+    tnc.log(`> RESET   (TNC now in KISS mode at ${tnc.baud} baud)`);
+  }
+  return { fw, display };
+}
+
+/** MYREMOTE and whether RTEXT is set (its length, never its text). */
+export async function readRemote(tnc) {
+  const value = async (name) => (await tnc.cmd(name, { quiet: true })).trim().replace(new RegExp(`^${name}\\s*`), '');
+  return { remote: await value('MYREMOTE'), passLength: (await value('RTEXT')).length };
+}
+
+/** Enable, change or disable remote control on a running TNC, no reset (kpc3-setup.py remote). */
+export async function remoteControl(tnc, remote, pass, baud) {
+  await tnc.find(baud);
+  if (remote !== 'off') {
+    // Not a callsign the TNC already answers to; MYPBBS and MYNODE only while in use
+    const value = async (name) => (await tnc.cmd(name, { quiet: true })).trim().split(/\s+/)[1] || '';
+    const taken = { MYCALL: await value('MYCALL'), MYALIAS: await value('MYALIAS') };
+    if (await value('PBBS') !== '0') taken.MYPBBS = await value('MYPBBS');
+    if (!['', '0'].includes(await value('NUMNODES'))) taken.MYNODE = await value('MYNODE');
+    try {
+      checkRemoteCall(remote, taken);
+    } catch (e) {
+      throw new TNCError(e.message);
+    }
+  }
+  // Changing MYREMOTE reboots the TNC: cmd() waits for the prompt that follows
+  for (const c of remoteSettings(remote, pass)) await tnc.cmd(c, { timeout: 8 });
+  return readRemote(tnc);
 }
 
 /** Replace only the beacon on a running TNC, no reset (--beacon-only). */

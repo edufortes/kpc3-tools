@@ -9,6 +9,7 @@ const FACTORY = {
   CD: 'INTERNAL', DWAIT: '0', UIDWAIT: 'OFF', UIDUPE: '0', PBBS: '480', MONITOR: 'ON', MRPT: 'ON',
   BEACON: 'EVERY 0', BTEXT: '', MYALIAS: '', XMITOK: 'ON', TXDELAY: '30', UITRACE: 'disabled,30',
   UIFLOOD: 'disabled,28,ID', RTEXT: '', UNPROTO: 'CQ', CR: 'ON',
+  MYREMOTE: '', MYPBBS: '', NUMNODES: '0', MYNODE: '',
 };
 
 export class FakeTNC {
@@ -120,6 +121,10 @@ export class FakeTNC {
     }
     if (upper === 'RESET') {
       this.active = this.values.INTFACE;
+      if (this.active === 'KISS') {
+        this.state = 'kiss'; // no banner, no prompt: KISS frames only
+        return;
+      }
       return this.emit(`${echo}\r\nKANTRONICS KPC3P VERSION ${this.version}\r\n(C) 1985-2005 KANTRONICS CO., INC.\r\ncmd:`);
     }
     if (upper === 'VERSION') {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import {
   Firmware, aprsLat, aprsLon, commandsFor, displayParams, formFromDisplay, mask, parseVersionModel, readBackup,
-  restorePlan, defaultPtext, modeSettings, nextSsid, parse, parseBanner, parseVersion, plan, tocall,
+  restorePlan, defaultPtext, modeSettings, nextSsid, remoteSettings, weakPassword, parse, parseBanner, parseVersion, plan, tocall,
   validate,
 } from '../js/kpc3.js';
 
@@ -105,7 +105,7 @@ test('formFromDisplay reads a configured wide digi back', () => {
   assert.deepEqual(values, {
     call: 'LU0ABC-1', mode: 'wide', traps: 'WIDE3-3', alias: 'OTTO', dwaitMs: 120, uidupe: 30, cd: 'software',
     txdelay: 25, beacon: true, lat: -41.1335, lon: -71.31033, symbol: '1#', comment: 'Cerro Otto', path: 'WIDE2-1',
-    interval: 15,
+    interval: 15, remoteOn: false, remoteCall: '',
   });
 });
 
@@ -181,6 +181,40 @@ test('formFromDisplay recognises digi and pbbs', () => {
     + `PTEXT    ${defaultPtext('N0CALL-1', 'N0CALL-10')}\nPBUSERS  2\n`);
   assert.deepEqual(pbbs.values, {
     call: 'N0CALL-10', mode: 'pbbs', pbbsCall: 'N0CALL-1', pbbsSize: 480, ptext: '', pbbsUsers: 2, beacon: false,
+    remoteOn: false, remoteCall: '',
   });
   assert.equal(formFromDisplay('MYCALL   X\nPBBS     100\nMYPBBS   X-1\nPTEXT    \n').values.ptext, '%');
+});
+
+test('kiss plan ends with INTFACE KISS and has no remote', () => {
+  const cfg = ok({ mode: 'kiss', call: 'N0CALL-10', remoteOn: true, remoteCall: 'N0CALL-8' });
+  assert.equal(cfg.remote, null);
+  assert.deepEqual(modeSettings(cfg, 'X'), ['CD SOFTWARE']);
+  assert.deepEqual(plan(cfg, Firmware.offline('9.1')).steps.slice(-3), ['XMITOK ON', 'INTFACE KISS', 'RESET']);
+});
+
+test('remote control in the wizard', () => {
+  const pass = 'a-long-random-password-1234';
+  const cfg = ok({ mode: 'fillin', call: 'N0CALL-10', remoteOn: true, remoteCall: 'n0call-8', remotePass: pass,
+    remotePass2: pass });
+  assert.deepEqual(modeSettings(cfg, 'X').slice(-2), ['MYREMOTE N0CALL-8', `RTEXT ${pass}`]);
+  assert.ok(!plan(cfg, Firmware.offline('9.1')).steps.map(mask).join('\n').includes(pass), 'masked in the preview');
+  const bad = validate({ mode: 'pbbs', call: 'N0CALL-10', remoteOn: true, remoteCall: 'N0CALL-11', remotePass: '%x',
+    remotePass2: '%x' });
+  assert.match(bad.errors.remoteCall, /already MYPBBS/);
+  assert.match(bad.errors.remotePass, /must not start with %/);
+  const differ = validate({ call: 'N0CALL-10', remoteOn: true, remoteCall: 'N0CALL-8', remotePass: 'abc',
+    remotePass2: 'abd' });
+  assert.match(differ.errors.remotePass2, /differ/);
+  assert.equal(weakPassword('short'), true);
+  assert.deepEqual(remoteSettings('off'), ['MYREMOTE %', 'RTEXT %']);
+});
+
+test('formFromDisplay: kiss and remote', () => {
+  assert.equal(formFromDisplay('MYCALL   N0CALL-10\nINTFACE  KISS\n').values.mode, 'kiss');
+  const r = formFromDisplay('MYCALL   N0CALL-10\nUIDIGI   ON WIDE1-1\nMYREMOTE N0CALL-8\nRTEXT    secret\n');
+  assert.equal(r.values.remoteOn, true);
+  assert.equal(r.values.remoteCall, 'N0CALL-8');
+  assert.equal(r.values.remotePass, undefined, 'the password is never read into the form');
+  assert.match(r.notes.join(), /type the password again/);
 });

@@ -89,6 +89,12 @@
               <span>A mailbox stations connect to over the air to leave and read messages, kept in the
                 battery-backed memory. Has its own callsign.</span>
             </label>
+            <label class="card">
+              <input type="radio" name="mode" value="kiss">
+              <strong>KISS TNC</strong>
+              <span>A plain modem for software on a computer: Dire Wolf, APRX, Xastir, <code>kissattach</code>,
+                Winlink clients. The TNC does nothing on its own.</span>
+            </label>
           </div>
         </div>
 
@@ -143,13 +149,33 @@
               <input name="txdelay" type="number" min="0" max="120" placeholder="firmware default (30)">
               <small>Time between PTT and data. Leave empty for the firmware default.</small>
             </label>
+            <fieldset class="wide remote" data-mode="fillin wide digi pbbs">
+              <legend>Remote control (optional)</legend>
+              <label class="check"><input type="checkbox" name="remoteOn">
+                <span>Allow remote control: a station that connects to the remote callsign and answers the
+                  password challenge gets the command prompt over the air.</span></label>
+              <div class="fields" id="remote-fields">
+                <label>Remote callsign (MYREMOTE)
+                  <input name="remoteCall" class="upper" maxlength="9" placeholder="N0CALL-8">
+                  <small>One the TNC does not use otherwise, e.g. SSID -8.</small>
+                </label>
+                <label>Password (RTEXT)
+                  <input name="remotePass" type="password" maxlength="127" autocomplete="new-password">
+                  <small id="remote-pass-help"></small>
+                </label>
+                <label>Repeat the password
+                  <input name="remotePass2" type="password" maxlength="127" autocomplete="new-password">
+                  <small>Never saved by this page and never shown.</small>
+                </label>
+              </div>
+            </fieldset>
           </div>
         </div>
 
         <div class="step" data-step="3" hidden>
           <h2>Position beacon</h2>
-          <p data-mode="digi pbbs" class="muted">The beacon is for the APRS digipeaters (fill-in and wide
-            coverage). A packet digipeater or a PBBS sends no beacon: go on to the review.</p>
+          <p data-mode="digi pbbs kiss" class="muted">The beacon is for the APRS digipeaters (fill-in and wide
+            coverage). This setup sends no beacon: go on to the review.</p>
           <div data-mode="fillin wide">
           <label class="check"><input type="checkbox" name="beacon"> Send an APRS position beacon</label>
           <div id="beacon-fields" class="fields">
@@ -201,6 +227,9 @@
         <div class="step" data-step="4" hidden>
           <h2>Review and apply</h2>
           <ul id="summary" class="summary"></ul>
+          <div data-mode="kiss" class="banner warn">After this setup the TNC speaks KISS: it no longer answers
+            commands, here or in a terminal program. Disconnect and use it from your packet software. To change it
+            again, connect here: the page sends the KISS exit (<code>C0 FF C0</code>) first.</div>
           <fieldset class="action">
             <legend>What to do</legend>
             <label class="check"><input type="radio" name="action" value="full" checked>
@@ -280,6 +309,28 @@
         <p>Sends the beacon stored on the TNC (<code>LT 1</code> to <code>LTP 1</code>) once, right now, to
           check that it reaches the network. Nothing in the configuration changes.</p>
         <button type="button" id="tx-beacon" class="primary">Transmit beacon now</button>
+      </div>
+      <div class="tool">
+        <h3>Remote control</h3>
+        <p>Lets a station connect to <code>MYREMOTE</code> over the air and, after the <code>RTEXT</code> password
+          challenge, use the command prompt. Changes only these two settings, no reset (the TNC reboots by itself
+          when <code>MYREMOTE</code> changes).</p>
+        <button type="button" id="rc-read">Read current state</button>
+        <label>Remote callsign
+          <input id="rc-call" class="upper" maxlength="9" placeholder="N0CALL-8" autocomplete="off">
+        </label>
+        <label>Password
+          <input id="rc-pass" type="password" maxlength="127" autocomplete="new-password">
+        </label>
+        <label>Repeat the password
+          <input id="rc-pass2" type="password" maxlength="127" autocomplete="new-password">
+        </label>
+        <small id="rc-help">Never saved by this page and never shown.</small>
+        <div class="row">
+          <button type="button" id="rc-set" class="primary">Enable or change</button>
+          <button type="button" id="rc-off">Disable</button>
+        </div>
+        <pre id="rc-out" class="mono small"></pre>
       </div>
       <div class="tool">
         <h3>Backup</h3>

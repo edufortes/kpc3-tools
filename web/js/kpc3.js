@@ -199,6 +199,7 @@ export const MODES = {
   wide: { name: 'Wide-area digipeater', comment: 'Wide-area Digi', aprs: true },
   digi: { name: 'Packet digipeater', aprs: false },
   pbbs: { name: 'Personal mailbox (PBBS)', aprs: false },
+  kiss: { name: 'KISS TNC', aprs: false },
 };
 
 export const TEXT_MAX = 127; // PTEXT, RTEXT: longer input is refused ("Input ignored")
@@ -235,7 +236,39 @@ export const DEFAULTS = {
   pbbsSize: 100,
   ptext: '', // empty: the default greeting, '%': none
   pbbsUsers: '', // empty: firmware default
+  remoteOn: false,
+  remoteCall: '',
+  remotePass: '', // never stored
+  remotePass2: '',
 };
+
+// --- remote control ------------------------------------------------------------------
+
+/** RTEXT rules (kpc3-setup.py check_password). */
+export function checkPassword(pw) {
+  if (!pw || pw !== pw.trim()) throw new ConfigError('password must not be empty or start or end with spaces');
+  if (pw.startsWith('%')) throw new ConfigError('password must not start with % (that clears RTEXT)');
+  if (pw.length > TEXT_MAX) throw new ConfigError(`password too long (${pw.length} > ${TEXT_MAX} characters)`);
+  if (!PRINTABLE_RE.test(pw)) throw new ConfigError('password must be printable ASCII');
+  return pw;
+}
+
+/** Login characters go over the air in the clear: short passwords leak fast. */
+export const weakPassword = (pw) => pw.length < 20;
+
+/** MYREMOTE must not be a callsign the TNC already answers to. taken: {MYCALL: 'N0CALL-10', ...} */
+export function checkRemoteCall(remote, taken) {
+  for (const [name, call] of Object.entries(taken)) {
+    if (call && call === remote) throw new ConfigError(`${remote} is already ${name}, pick another SSID`);
+  }
+  return remote;
+}
+
+/** remote: a callsign, or 'off' to disable. */
+export function remoteSettings(remote, pass) {
+  if (remote === 'off') return ['MYREMOTE %', 'RTEXT %'];
+  return [`MYREMOTE ${remote}`, `RTEXT ${pass}`];
+}
 
 /**
  * Check the form values. Returns { cfg, errors }: cfg holds the cleaned values
@@ -286,6 +319,15 @@ export function validate(input) {
     });
     field('pbbsUsers', () => (String(o.pbbsUsers).trim() === '' ? null : intIn(o.pbbsUsers, 1, 10, 'PBBS users')));
   }
+
+  if (mode !== 'kiss' && o.remoteOn) {
+    field('remoteCall', () => checkRemoteCall(checkCall(o.remoteCall, 'remote callsign'), {
+      MYCALL: cfg.call, MYALIAS: cfg.alias, MYPBBS: mode === 'pbbs' ? cfg.pbbsCall : null,
+    }));
+    field('remotePass', () => checkPassword(String(o.remotePass ?? '')));
+    if (!errors.remotePass && o.remotePass !== o.remotePass2) errors.remotePass2 = 'the two passwords differ';
+  }
+  cfg.remote = mode !== 'kiss' && o.remoteOn ? cfg.remoteCall : null;
 
   if (mode === 'wide') {
     field('traps', () => {
@@ -424,11 +466,14 @@ function pbbsSettings(cfg) {
   return cmds;
 }
 
-const SETTINGS = { fillin: fillinSettings, wide: wideSettings, digi: digiSettings, pbbs: pbbsSettings };
+const SETTINGS = {
+  fillin: fillinSettings, wide: wideSettings, digi: digiSettings, pbbs: pbbsSettings, kiss: () => [],
+};
 
 export function modeSettings(cfg, toCall) {
   let cmds = SETTINGS[cfg.mode](cfg);
   if (cfg.beacon) cmds = cmds.filter((c) => !c.startsWith('BEACON')).concat(beaconSettings(cfg, toCall));
+  if (cfg.remote) cmds = cmds.concat(remoteSettings(cfg.remote, cfg.remotePass));
   return commonSettings(cfg).concat(cmds);
 }
 
@@ -437,7 +482,7 @@ export function plan(cfg, fw) {
   const [keep, skipped] = fw.split(modeSettings(cfg, fw.tocall));
   return {
     steps: ['RESTORE DEFAULT', ...baseSettings(cfg), 'RESET', 'XMITOK OFF', 'DAYTIME (from this computer)',
-      ...keep, 'XMITOK ON'],
+      ...keep, 'XMITOK ON', ...(cfg.mode === 'kiss' ? ['INTFACE KISS', 'RESET'] : [])],
     skipped,
   };
 }
@@ -472,7 +517,9 @@ export function formFromDisplay(display) {
   const traced = /^WIDE\b/.test(norm(s.UITRACE || ''));
   const pbbsKb = Number(firstNumber(s.PBBS) || 0);
   const mypbbs = norm(s.MYPBBS || '');
-  if (uidigiOn && uiCalls.includes('WIDE1-1')) {
+  if (norm(s.INTFACE || '') === 'KISS') {
+    values.mode = 'kiss';
+  } else if (uidigiOn && uiCalls.includes('WIDE1-1')) {
     values.mode = traced ? 'wide' : 'fillin';
   } else if (pbbsKb > 0 && mypbbs) {
     values.mode = 'pbbs';
@@ -483,6 +530,11 @@ export function formFromDisplay(display) {
     values.mode = 'fillin';
     notes.push('neither an APRS digipeater, a packet digipeater nor a PBBS is set up on the TNC');
   }
+  // MYREMOTE is read back; the password is not, it has to be typed again
+  const myremote = norm(s.MYREMOTE || '');
+  values.remoteOn = Boolean(myremote) && values.mode !== 'kiss';
+  values.remoteCall = myremote;
+  if (values.remoteOn) notes.push(`remote control is on (MYREMOTE ${myremote}): type the password again to keep it`);
   if (values.mode === 'wide') values.traps = uiCalls.filter((c) => c !== 'WIDE1-1').join(',');
   if (values.mode === 'wide' || values.mode === 'digi') values.alias = norm(s.MYALIAS || '');
   if (values.mode === 'pbbs') {

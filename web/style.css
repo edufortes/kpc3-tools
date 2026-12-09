@@ -209,3 +209,9 @@ footer a { color: var(--accent); }
 details { margin: .75rem 0; }
 details summary { cursor: pointer; color: var(--muted); }
 .tool .summary { margin-top: .75rem; }
+
+fieldset.remote { border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem 1rem 1rem; }
+fieldset.remote legend { font-weight: 600; padding: 0 .3rem; }
+.tool > label:not(.check) { display: flex; flex-direction: column; gap: .25rem; margin-top: .6rem; font-weight: 500; }
+.tool > small { display: block; margin-top: .4rem; }
+.step .banner.warn { margin: 0 0 1rem; }

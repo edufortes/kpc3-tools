@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { readBackup, validate } from '../js/kpc3.js';
 import {
-  CallsignPromptError, NewuserError, SerialLine, TNC, backup, beaconOnly, readSettings, restore, setup,
+  CallsignPromptError, NewuserError, SerialLine, TNC, backup, beaconOnly, readSettings, remoteControl, restore, setup,
   transmitBeacon,
 } from '../js/tnc.js';
 import { FakeTNC } from './fake-tnc.mjs';
@@ -61,6 +61,7 @@ test('full fill-in setup from NEWUSER mode on 8.3', { timeout: 60000 }, async ()
   assert.deepEqual(values, {
     call: 'LU0ABC-10', mode: 'fillin', dwaitMs: 0, cd: 'software', txdelay: '', beacon: true,
     lat: -41.13, lon: -71.31, symbol: '/#', comment: 'WIDE1-1 Fill-in Digi', path: 'WIDE2-1', interval: 30,
+    remoteOn: false, remoteCall: '',
   });
   await line.close();
 });
@@ -155,5 +156,31 @@ test('pbbs setup and read back', { timeout: 60000 }, async () => {
   const { values } = await readSettings(tnc, 9600);
   assert.equal(values.mode, 'pbbs');
   assert.equal(values.ptext, 'Hello there');
+  await line.close();
+});
+
+test('kiss setup leaves the TNC in KISS, find gets it out', { timeout: 60000 }, async () => {
+  const fake = new FakeTNC();
+  const { line, tnc } = connect(fake);
+  const { cfg } = validate({ mode: 'kiss', call: 'N0CALL-10' });
+  await setup(tnc, cfg, 9600);
+  assert.equal(fake.state, 'kiss');
+  assert.equal(fake.values.INTFACE, 'KISS');
+  await tnc.find(9600);
+  assert.equal(fake.state, 'prompt');
+  await line.close();
+});
+
+test('remote control on a running TNC', { timeout: 60000 }, async () => {
+  const fake = new FakeTNC({ mycall: 'N0CALL-10' });
+  fake.values.PBBS = '100';
+  fake.values.MYPBBS = 'N0CALL-1';
+  const { line, tnc, log } = connect(fake);
+  await assert.rejects(remoteControl(tnc, 'N0CALL-1', 'x'.repeat(30), 9600), /already MYPBBS/);
+  const on = await remoteControl(tnc, 'N0CALL-8', 'my long remote password', 9600);
+  assert.deepEqual(on, { remote: 'N0CALL-8', passLength: 23 });
+  assert.equal(fake.values.RTEXT, 'my long remote password');
+  assert.ok(!log.join('\n').includes('my long remote password'), 'never logged');
+  assert.deepEqual(await remoteControl(tnc, 'off', null, 9600), { remote: '', passLength: 0 });
   await line.close();
 });
