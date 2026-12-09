@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { validate } from '../js/kpc3.js';
-import { SerialLine, TNC, backup, beaconOnly, setup, transmitBeacon } from '../js/tnc.js';
+import {
+  SerialLine, TNC, backup, beaconOnly, readSettings, setup, transmitBeacon,
+} from '../js/tnc.js';
 import { FakeTNC } from './fake-tnc.mjs';
 
 function connect(fake) {
@@ -54,6 +56,11 @@ test('full fill-in setup from NEWUSER mode on 8.3', { timeout: 60000 }, async ()
   assert.ok(log.some((l) => l.includes('refused in NEWUSER')));
   assert.ok(log.some((l) => l.startsWith('skip  UIDUPE 30')));
   assert.match(fake.clock, /^\d{12}$/);
+  const { values } = await readSettings(tnc, 9600);
+  assert.deepEqual(values, {
+    call: 'LU0ABC-10', mode: 'fillin', dwaitMs: 0, cd: 'software', txdelay: '', beacon: true,
+    lat: -41.13, lon: -71.31, symbol: '/#', comment: 'WIDE1-1 Fill-in Digi', path: 'WIDE2-1', interval: 30,
+  });
   await line.close();
 });
 

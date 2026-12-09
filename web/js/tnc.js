@@ -3,7 +3,7 @@
 
 import {
   BAUDS, ERROR_MARKS, Firmware, KISS_EXIT, KNOWN_PARAMS, SECRET, baseSettings, beaconSettings, displayParams,
-  mask, modeSettings, norm, parse, parseBanner, parseVersion, tocall,
+  formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion, tocall,
 } from './kpc3.js';
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -423,6 +423,17 @@ export async function transmitBeacon(tnc, baud) {
     await tnc.cmd(`CR ${cr}`);
   }
   tnc.log('Beacon handed to the TNC; it transmits when the channel is clear');
+}
+
+/** Read the running configuration back as wizard values (nothing changes on the TNC). */
+export async function readSettings(tnc, baud) {
+  await tnc.find(baud);
+  const display = await tnc.display();
+  if (!display.includes('MYCALL')) throw new TNCError('DISPLAY output looks incomplete');
+  if (display.includes('INTFACE  NEWUSER')) {
+    throw new TNCError('the TNC is in NEWUSER mode (factory state): nothing to read, run a full setup');
+  }
+  return formFromDisplay(display);
 }
 
 /** Read the configuration as a backup file (kpc3-backup.py backup). */

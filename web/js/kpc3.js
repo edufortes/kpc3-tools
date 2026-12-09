@@ -369,3 +369,76 @@ export function plan(cfg, fw) {
     skipped,
   };
 }
+
+// --- reading a configured TNC back into the form ---------------------------------
+
+/** "4108.01S" -> -41.13350, "07118.62W" -> -71.31033; null if not a position. */
+export function fromAprs(text) {
+  const m = /^(\d{2,3})(\d{2}\.\d{2})([NSEW])$/.exec(text);
+  if (!m) return null;
+  const deg = Number(m[1]) + Number(m[2]) / 60;
+  return Number(((m[3] === 'S' || m[3] === 'W') ? -deg : deg).toFixed(5));
+}
+
+const firstNumber = (raw) => /^\s*(\d+)/.exec(raw || '')?.[1] ?? null;
+
+/**
+ * Turn a TNC's DISPLAY output into wizard values. Returns { values, notes }:
+ * values holds only what could be read, notes says what looked odd.
+ */
+export function formFromDisplay(display) {
+  const [, s] = parse(display);
+  const values = {};
+  const notes = [];
+
+  if (s.MYCALL && norm(s.MYCALL) !== 'NOCALL') values.call = norm(s.MYCALL);
+
+  // UIDIGI "ON WIDE1-1,WIDE3-3,WIDE3-2" (or "OFF ..."): the calls it answers once
+  const uidigi = norm(s.UIDIGI || '');
+  const uidigiOn = /^ON\b/.test(uidigi);
+  const uiCalls = uidigi.replace(/^(ON|OFF)\s*/, '').split(',').map((c) => c.trim()).filter(Boolean);
+  const traced = /^WIDE\b/.test(norm(s.UITRACE || ''));
+  values.mode = traced ? 'wide' : 'fillin';
+  if (!uidigiOn || !uiCalls.includes('WIDE1-1')) {
+    notes.push('UIDIGI does not answer WIDE1-1: the TNC is not set up as an APRS digipeater yet');
+  }
+  if (values.mode === 'wide') {
+    values.traps = uiCalls.filter((c) => c !== 'WIDE1-1').join(',');
+    values.alias = norm(s.MYALIAS || '');
+  }
+
+  const dwait = firstNumber(s.DWAIT);
+  if (dwait !== null) values.dwaitMs = Number(dwait) * 10;
+  const uidupe = firstNumber(s.UIDUPE);
+  if (uidupe !== null) values.uidupe = Number(uidupe);
+  const cd = norm(s.CD || '').toLowerCase();
+  if (['software', 'internal', 'external'].includes(cd)) values.cd = cd;
+  const txdelay = firstNumber(s.TXDELAY);
+  // 30 is the firmware default: leave the box empty for it
+  if (txdelay !== null) values.txdelay = txdelay === '30' ? '' : Number(txdelay);
+
+  // Beacon: LT 1 "!DDMM.mmN/DDDMM.mmE#comment", LTP 1 "APN391 VIA WIDE2-1", BLT 1 "EVERY 00:30:00"
+  const lt = (s['LT 1'] || '').trim();
+  const pos = /^[!=](\d{4}\.\d{2}[NS])(.)(\d{5}\.\d{2}[EW])(.)(.*)$/.exec(lt);
+  const every = /EVERY\s+(\d+):(\d+):(\d+)/.exec(s['BLT 1'] || '');
+  const minutes = every ? Math.round((Number(every[1]) * 3600 + Number(every[2]) * 60 + Number(every[3])) / 60) : 0;
+  if (pos) {
+    values.beacon = minutes > 0;
+    values.lat = fromAprs(pos[1]);
+    values.lon = fromAprs(pos[3]);
+    values.symbol = pos[2] + pos[4];
+    values.comment = pos[5];
+    const via = /\bVIA\s+(.*)$/i.exec(norm(s['LTP 1'] || ''));
+    values.path = via ? via[1].replace(/\s+/g, '') : '';
+    if (minutes) values.interval = minutes;
+    if (!minutes) notes.push('LT 1 holds a position but BLT 1 does not send it: beacon left off');
+    if (minutes > 30) notes.push(`beacon interval on the TNC is ${minutes} min; this page allows 1 to 30`);
+  } else {
+    values.beacon = false;
+    if (lt) notes.push(`LT 1 is not a plain position beacon, not loaded: ${lt}`);
+  }
+  if (/^EVERY\s+[1-9]/.test(norm(s.BEACON || '')) && norm(s.BTEXT || '')) {
+    notes.push('a BTEXT beacon is active; a setup from this page replaces it with the LT beacon');
+  }
+  return { values, notes };
+}

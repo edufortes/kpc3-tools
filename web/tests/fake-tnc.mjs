@@ -125,7 +125,9 @@ export class FakeTNC {
     }
     if (upper === 'DISPLAY') {
       const names = this.active === 'NEWUSER' ? ['ABAUD', 'INTFACE', 'MYCALL', 'XMITOK'] : [...known].sort();
-      const lines = names.map((n) => `${n.padEnd(9)}${this.values[n] ?? 'OFF'}`);
+      const lines = names.flatMap((n) => (['LT', 'LTP', 'BLT', 'GPSHEAD'].includes(n)
+        ? [n, ...[1, 2, 3, 4].map((i) => `${i} ${this.multi[`${n} ${i}`] || ''}`.trimEnd())]
+        : [`${n.padEnd(9)}${this.values[n] ?? 'OFF'}`]));
       return reply(lines.join('\r\n'));
     }
     if (upper === 'CONVERSE' || upper === 'K') {

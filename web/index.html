@@ -40,12 +40,15 @@
 <main>
   <!-- ============ SETUP ============ -->
   <section id="tab-setup" class="tab">
-    <ol class="steps">
-      <li><button data-step="1" class="on">1 · Type</button></li>
-      <li><button data-step="2">2 · Station</button></li>
-      <li><button data-step="3">3 · Beacon</button></li>
-      <li><button data-step="4">4 · Review and apply</button></li>
-    </ol>
+    <div class="steps-bar">
+      <ol class="steps">
+        <li><button data-step="1" class="on">1 · Type</button></li>
+        <li><button data-step="2">2 · Station</button></li>
+        <li><button data-step="3">3 · Beacon</button></li>
+        <li><button data-step="4">4 · Review and apply</button></li>
+      </ol>
+      <button type="button" id="load-tnc" title="Read the TNC's current settings into the form. Changes nothing on the TNC.">Read settings from TNC</button>
+    </div>
 
     <div class="setup-grid">
       <form id="form" autocomplete="off" novalidate>

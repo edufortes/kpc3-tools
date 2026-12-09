@@ -4,7 +4,7 @@ import {
   DEFAULTS, Firmware, MODES, beaconSettings, beaconText, mask, plan, validate,
 } from './kpc3.js';
 import {
-  SerialLine, TNC, TNCError, backup, beaconOnly, readClock, sendClock, setup, transmitBeacon,
+  SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readSettings, sendClock, setup, transmitBeacon,
 } from './tnc.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -157,7 +157,7 @@ function updateButtons(hasErrors = Object.keys(validate(readForm()).errors).leng
   const full = form.action.value === 'full';
   $('#apply').disabled = state.busy || !connected || hasErrors || (full && !$('#gate-ok').checked);
   $('#apply').textContent = connected ? 'Apply to TNC' : 'Connect the TNC to apply';
-  for (const id of ['tx-beacon', 'do-backup', 'clock-read', 'clock-set', 'show', 'gate-backup']) {
+  for (const id of ['tx-beacon', 'do-backup', 'clock-read', 'clock-set', 'show', 'gate-backup', 'load-tnc']) {
     $(`#${id}`).disabled = state.busy || !connected;
   }
   $('#term-line').disabled = !connected || state.busy;
@@ -177,7 +177,10 @@ function showStep(n) {
     b.classList.toggle('on', s === n);
     b.classList.toggle('done', s < n);
   });
-  if (n === 3) initMap();
+  if (n === 3) {
+    initMap();
+    map?.invalidateSize();
+  }
   render();
 }
 
@@ -391,6 +394,32 @@ $('#apply').addEventListener('click', async () => {
   for (const line of result.display.split('\n')) if (keys.test(line)) log(mask(line));
   setStatus(`${result.fw} at ${baud} baud · MYCALL ${cfg.call}`, 'ok');
   render();
+});
+
+// --- read the TNC into the form -----------------------------------------------------------
+
+const PRESETS = ['/#', '1#', 'S#'];
+
+$('#load-tnc').addEventListener('click', async () => {
+  const logEl = $('#setup-log');
+  logEl.innerHTML = '';
+  const result = await run(logEl, (tnc) => readSettings(tnc, Number($('#baud').value)));
+  if (!result) return;
+  const { values, notes } = result;
+  const merged = { ...readForm(), ...values };
+  if (values.symbol) {
+    merged.symbolPreset = PRESETS.includes(values.symbol) ? values.symbol : 'custom';
+    merged.symbolCustom = values.symbol;
+  }
+  writeForm(merged);
+  // Show any problem in what was read right away
+  for (const n of [2, 3]) touchStep(n);
+  moveMarker(true); // only if the map exists; step 3 builds it otherwise
+  render();
+  log(`Loaded from the TNC: ${MODES[merged.mode].name.toLowerCase()} ${merged.call || ''}`
+    + (values.beacon ? `, beacon every ${values.interval} min` : ', no beacon'), 'ok');
+  for (const note of notes) log(`note: ${note}`, 'err');
+  log('Nothing was changed on the TNC. Review the steps, then apply.');
 });
 
 async function downloadBackup(logEl) {

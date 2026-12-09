@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  Firmware, aprsLat, aprsLon, displayParams, mask, modeSettings, parse, parseBanner, parseVersion, plan, tocall,
+  Firmware, aprsLat, aprsLon, displayParams, formFromDisplay, mask, modeSettings, parse, parseBanner, parseVersion, plan, tocall,
   validate,
 } from '../js/kpc3.js';
 
@@ -91,4 +91,28 @@ test('DISPLAY parsing', () => {
   assert.equal(s['LT 1'], '!5006.00N/00840.80E#x');
   assert.equal(s['LT 2'], '');
   assert.ok(displayParams(display).has('INTFACE'));
+});
+
+test('formFromDisplay reads a configured wide digi back', () => {
+  const display = [
+    'CD       SOFTWARE', 'DWAIT    12', 'MYALIAS  OTTO', 'MYCALL   LU0ABC-1', 'TXDELAY  25', 'UIDUPE   30',
+    'UIDIGI   ON WIDE1-1,WIDE3-3', 'UITRACE  WIDE,30', 'BEACON   EVERY 0', 'BTEXT    ',
+    'LT', '1 !4108.01S107118.62W#Cerro Otto', '2', 'LTP', '1 APN391 VIA WIDE2-1', '2 CQ', 'BLT', '1 EVERY 00:15:00 START 00:00:00',
+  ].join('\n');
+  const { values, notes } = formFromDisplay(display);
+  assert.deepEqual(notes, []);
+  assert.deepEqual(values, {
+    call: 'LU0ABC-1', mode: 'wide', traps: 'WIDE3-3', alias: 'OTTO', dwaitMs: 120, uidupe: 30, cd: 'software',
+    txdelay: 25, beacon: true, lat: -41.1335, lon: -71.31033, symbol: '1#', comment: 'Cerro Otto', path: 'WIDE2-1',
+    interval: 15,
+  });
+});
+
+test('formFromDisplay on a factory TNC', () => {
+  const { values, notes } = formFromDisplay('MYCALL   NOCALL\nUIDIGI   OFF\nUITRACE  disabled,30\nTXDELAY  30\nLT\n1\n');
+  assert.equal(values.call, undefined);
+  assert.equal(values.mode, 'fillin');
+  assert.equal(values.beacon, false);
+  assert.equal(values.txdelay, '');
+  assert.match(notes[0], /not set up as an APRS digipeater/);
 });

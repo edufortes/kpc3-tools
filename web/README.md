@@ -18,6 +18,13 @@ Plain HTML, CSS and JavaScript modules: no framework, no build step.
   firmware lacks, such as `UIDUPE` on 8.3, are skipped), clock, settings. A
   full setup asks for a backup or an explicit confirmation first. **Update the
   beacon only** changes the beacon on a running TNC without a reset.
+- **Read settings from TNC**: reads the running configuration (`DISPLAY`) and
+  fills in the wizard: fill-in or wide (wide when `UITRACE WIDE` is set),
+  callsign, alias, trap paths (`UIDIGI` minus WIDE1-1), `DWAIT`, `UIDUPE`, `CD`,
+  `TXDELAY`, and the beacon from `LT 1` / `LTP 1` / `BLT 1` (position, symbol,
+  comment, path, interval). Changes nothing on the TNC. It notes what it could
+  not load, e.g. a TNC in factory state or an `LT 1` that is not a plain
+  position.
 - **Transmit beacon now**: sends the beacon stored on the TNC (`LT 1` to the
   `LTP 1` destination and path) once, to test it. The firmware has no command
   for this, so the page sets `UNPROTO` to the beacon's path and `CR OFF`, sends
@@ -73,7 +80,8 @@ node --test tests/
 
 The tests run the real protocol code against the simulated TNC: finding it at
 another baud rate, leaving KISS mode, a full setup from `NEWUSER` mode on 8.3,
-updating only the beacon, transmitting the beacon and a backup.
+reading the settings back after a setup, updating only the beacon,
+transmitting the beacon and a backup.
 
 ## Not yet tested on a real TNC
 
