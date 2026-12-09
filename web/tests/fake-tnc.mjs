@@ -158,7 +158,12 @@ export class FakeTNC {
     }
     const old = this.values[name] ?? '';
     if (value === undefined) return reply(`${name} ${old}`);
-    this.values[name] = value === '%' ? '' : value;
+    if (value === '%' && (name === 'UIFLOOD' || name === 'UITRACE')) {
+      // Disabling the alias keeps the numbers: "disabled,28,ID"
+      this.values[name] = `disabled,${old.split(',').slice(1).join(',')}`;
+    } else {
+      this.values[name] = value === '%' ? '' : value;
+    }
     return reply(`${name} was ${old}`);
   }
 }

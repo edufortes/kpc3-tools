@@ -33,12 +33,35 @@ Plain HTML, CSS and JavaScript modules: no framework, no build step.
 - **Terminal and monitor**: a raw terminal, plus a list of heard stations parsed
   from the packets the TNC prints with `MONITOR ON`.
 - **Backup**: downloads the `DISPLAY` output in the `kpc3-backup.py` format.
+  On 9.x the model and version come from `VERSION`, so no reset is needed;
+  8.3 has no `VERSION` and is reset once to read its banner.
+- **Restore**: loads a backup file (from this page or `kpc3-backup.py`, also a
+  raw `DISPLAY` capture) the way `kpc3-backup.py restore` does:
+  1. Checks that the TNC's model and firmware match the file; a different one
+     needs "restore anyway", and settings it lacks are skipped and listed.
+  2. Asks for a backup of the current setup first (or a confirmation).
+  3. `RESTORE DEFAULT` at the backup's baud rate (also from NEWUSER mode or the
+     callsign prompt), `INTFACE TERMINAL`, reset, `XMITOK OFF`, clock.
+  4. Reads the factory defaults and sends only the settings that differ.
+  5. `XMITOK` and `ABAUD` from the file, then reads `DISPLAY` back and lists
+     every restored setting the TNC does not show as in the file.
+  6. `INTFACE` last: a backup taken in KISS mode leaves the TNC in KISS (the
+     page warns before; "Exit KISS" in the terminal gets the prompt back).
+
+  A backup can also be opened in the setup wizard, to start a new setup from it.
+- **NEWUSER mode and new TNCs**: a TNC in factory NEWUSER mode (after a reset to
+  defaults or a cold start, e.g. a flat coin cell) shows only a few settings in
+  `DISPLAY` and refuses some commands. The page says so in a banner and offers
+  to switch it to TERMINAL mode (`INTFACE TERMINAL` and a reset, nothing else
+  changes); reading settings and backups need that. A setup or restore handles
+  it by itself. A brand-new TNC waiting at `ENTER YOUR CALLSIGN=>` answers
+  nothing else: the page asks for the callsign to give it.
 - **Clock**: reads the TNC clock or sets it from the computer (local or UTC).
 
 `RTEXT` (the remote password) is masked on screen, as in the Python tools.
 Backups contain it in clear text.
 
-Not in the page (yet): restore, the `digi`, `kiss`, `pbbs` and `remote` modes.
+Not in the page (yet): the `digi`, `kiss`, `pbbs` and `remote` modes.
 
 ## Browsers
 
@@ -81,7 +104,9 @@ node --test tests/
 The tests run the real protocol code against the simulated TNC: finding it at
 another baud rate, leaving KISS mode, a full setup from `NEWUSER` mode on 8.3,
 reading the settings back after a setup, updating only the beacon,
-transmitting the beacon and a backup.
+transmitting the beacon, a backup, NEWUSER mode and the callsign prompt, a
+backup, restore onto another TNC and second backup giving the same file, and a
+restore refused onto another firmware unless forced.
 
 ## Not yet tested on a real TNC
 

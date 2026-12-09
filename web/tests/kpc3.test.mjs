@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  Firmware, aprsLat, aprsLon, displayParams, formFromDisplay, mask, modeSettings, parse, parseBanner, parseVersion, plan, tocall,
+  Firmware, aprsLat, aprsLon, commandsFor, displayParams, formFromDisplay, mask, parseVersionModel, readBackup,
+  restorePlan, modeSettings, parse, parseBanner, parseVersion, plan, tocall,
   validate,
 } from '../js/kpc3.js';
 
@@ -115,4 +116,33 @@ test('formFromDisplay on a factory TNC', () => {
   assert.equal(values.beacon, false);
   assert.equal(values.txdelay, '');
   assert.match(notes[0], /not set up as an APRS digipeater/);
+});
+
+test('commandsFor translates DISPLAY entries like kpc3-backup.py', () => {
+  assert.deepEqual(commandsFor('FRACK', '4 (4 sec)'), ['FRACK 4']);
+  assert.deepEqual(commandsFor('BEACON', 'EVERY 30 min'), ['BEACON EVERY 30']);
+  assert.deepEqual(commandsFor('CTRL', 'A OFF B OFF'), ['CTRL A OFF', 'CTRL B OFF']);
+  assert.deepEqual(commandsFor('UIFLOOD', 'disabled,28,ID'), ['UIFLOOD NONE,28,ID', 'UIFLOOD %']);
+  assert.deepEqual(commandsFor('MYALIAS', 'disabled'), ['MYALIAS %']);
+  assert.deepEqual(commandsFor('BTEXT', ''), ['BTEXT %']);
+  assert.deepEqual(commandsFor('BTEXT', ' two  spaces '), ['BTEXT  two  spaces ']);
+  assert.deepEqual(commandsFor('GPSHEAD 1', ''), ['GPSHEAD 1']);
+  assert.deepEqual(commandsFor('LT 1', '!x'), ['LT 1 !x']);
+  assert.throws(() => commandsFor('CWIDTEXT', ''), /CWIDTEXT/);
+});
+
+test('readBackup and restorePlan', () => {
+  const text = '# MODEL KPC3P\n# VERSION 9.1\n# DATE 2026-12-10 10:00:00\nABAUD    9600\nINTFACE  KISS\n'
+    + 'MYCALL   N0CALL-10\nRTEXT    secret\nUIDUPE   30\nXMITOK   ON\n';
+  const bk = readBackup(text);
+  assert.equal(bk.baud, 9600);
+  assert.equal(bk.source, 'KPC3P 9.1');
+  assert.equal(bk.intface, 'KISS');
+  assert.equal(bk.secret, true);
+  const p = restorePlan(bk, Firmware.offline('8.3'));
+  assert.deepEqual(p.skipped, ['UIDUPE']);
+  assert.deepEqual(p.cmds, ['MYCALL N0CALL-10', 'RTEXT secret', 'XMITOK ON', 'ABAUD 9600', 'INTFACE KISS', 'RESET']);
+  assert.throws(() => readBackup('hello'), /does not look like a backup/);
+  assert.throws(() => readBackup('MYCALL   X\nABAUD    1234\n'), /unsupported ABAUD/);
+  assert.equal(parseVersionModel('KPC3PMX-D62703122-9.0N'), 'KPC3P');
 });

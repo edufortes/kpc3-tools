@@ -266,6 +266,32 @@
         <pre id="clock-out" class="mono small"></pre>
       </div>
       <div class="tool wide">
+        <h3>Restore a backup</h3>
+        <p>Loads a backup file (from this page or <code>kpc3-backup.py</code>) into the TNC: factory reset at the
+          backup's baud rate, then only the settings that differ from the factory defaults; <code>XMITOK</code>,
+          <code>ABAUD</code> and <code>INTFACE</code> last. Afterwards the page reads the configuration back and
+          lists anything the TNC does not show as in the file. PBBS messages are erased.</p>
+        <input type="file" id="restore-file" accept=".txt,text/plain">
+        <div id="restore-info" hidden>
+          <ul id="restore-summary" class="summary"></ul>
+          <label class="check" id="restore-force-wrap" hidden><input type="checkbox" id="restore-force">
+            <span id="restore-force-text"></span></label>
+          <details>
+            <summary>Commands in the file</summary>
+            <pre id="restore-cmds" class="mono log"></pre>
+          </details>
+          <div class="gate">
+            <button type="button" id="restore-backup">Download a backup of the TNC first</button>
+            <label class="check"><input type="checkbox" id="restore-ok">
+              <span>I have a backup of the current setup, or I do not need one. Erase the TNC configuration.</span></label>
+          </div>
+          <div class="row">
+            <button type="button" id="restore-go" class="primary">Restore to TNC</button>
+            <button type="button" id="restore-wizard">Open in the setup wizard</button>
+          </div>
+        </div>
+      </div>
+      <div class="tool wide">
         <h3>Current configuration</h3>
         <button type="button" id="show">Read configuration</button>
         <pre id="show-out" class="mono log"></pre>

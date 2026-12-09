@@ -442,3 +442,79 @@ export function formFromDisplay(display) {
   }
   return { values, notes };
 }
+
+// --- restore (mirrors kpc3-backup.py) -------------------------------------------------
+
+/** Set last, in this order: XMITOK and ABAUD, then INTFACE (which may leave the prompt). */
+export const LAST = ['XMITOK', 'ABAUD', 'INTFACE'];
+
+/** Model from the VERSION answer, e.g. KPC3PMX-D62703122-9.0N -> KPC3P. */
+export function parseVersionModel(answer) {
+  const m = /\b([A-Z0-9]+)-[0-9A-F]+-\d+\.\d+[A-Z]*\s*$/.exec(answer || '');
+  return m ? (MODEL_ALIASES[m[1]] || m[1]) : null;
+}
+
+/** Translate one DISPLAY entry into the command(s) that set it. */
+export function commandsFor(key, raw) {
+  const name = key.split(' ')[0];
+  if (TEXT.has(name) || name === 'LT' || name === 'GPSHEAD') {
+    if (raw.trim()) return [`${key} ${raw}`];
+    if (name === 'CWIDTEXT') throw new ConfigError('empty CWIDTEXT cannot be set on this firmware, left at default');
+    // GPSHEAD stores '%' literally; an empty argument clears it
+    return name === 'GPSHEAD' ? [key] : [`${key} %`];
+  }
+  const val = raw.trim()
+    .replace(/\s*\([^)]*\)$/, '') // "4 (4 sec)" -> "4"
+    .replace(/\s+min$/, '') // "EVERY 30 min" -> "EVERY 30"
+    .replace(/\s+/g, ' ');
+  if (name === 'CTRL') return [...val.matchAll(/[AB] \S+/g)].map((m) => `CTRL ${m[0]}`); // one port per command
+  if ((name === 'UIFLOOD' || name === 'UITRACE') && val.startsWith('disabled,')) {
+    // Set the numbers with a placeholder alias, then disable the alias
+    return [`${name} NONE,${val.slice('disabled,'.length)}`, `${name} %`];
+  }
+  if (val === 'disabled') return [`${key} %`];
+  return [`${key} ${val}`.trimEnd()];
+}
+
+/** Check a backup file and pull out what the restore needs. */
+export function readBackup(text) {
+  const [meta, wanted] = parse(text);
+  if (!wanted.MYCALL || !wanted.ABAUD) {
+    throw new ConfigError('this file does not look like a backup (no MYCALL or ABAUD)');
+  }
+  const baud = Number(wanted.ABAUD.trim().split(/\s+/)[0]);
+  if (!BAUDS.includes(baud)) throw new ConfigError(`unsupported ABAUD ${wanted.ABAUD.trim()} in the backup`);
+  return {
+    meta,
+    wanted,
+    mycall: wanted.MYCALL.trim().split(/\s+/)[0],
+    baud,
+    intface: norm(wanted.INTFACE || 'TERMINAL'),
+    source: meta.VERSION ? `${meta.MODEL} ${meta.VERSION}` : null,
+    secret: isSecret(`RTEXT ${wanted.RTEXT || ''}`),
+    newuser: norm(wanted.INTFACE || '') === 'NEWUSER',
+  };
+}
+
+/** The commands a restore can send, for the preview (fw null: nothing filtered). */
+export function restorePlan(bk, fw = null) {
+  const cmds = [];
+  const skipped = [];
+  const problems = [];
+  for (const [key, raw] of Object.entries(bk.wanted)) {
+    if (LAST.includes(key)) continue;
+    if (fw && !fw.supports(key)) {
+      skipped.push(key);
+      continue;
+    }
+    try {
+      cmds.push(...commandsFor(key, raw));
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      problems.push(`${key}: ${e.message}`);
+    }
+  }
+  cmds.push(`XMITOK ${norm(bk.wanted.XMITOK || 'ON')}`, `ABAUD ${bk.baud}`);
+  if (bk.intface !== 'TERMINAL') cmds.push(`INTFACE ${bk.intface}`, 'RESET');
+  return { cmds, skipped, problems };
+}

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { validate } from '../js/kpc3.js';
+import { readBackup, validate } from '../js/kpc3.js';
 import {
-  CallsignPromptError, NewuserError, SerialLine, TNC, backup, beaconOnly, readSettings, setup, transmitBeacon,
+  CallsignPromptError, NewuserError, SerialLine, TNC, backup, beaconOnly, readSettings, restore, setup,
+  transmitBeacon,
 } from '../js/tnc.js';
 import { FakeTNC } from './fake-tnc.mjs';
 
@@ -105,5 +106,41 @@ test('callsign prompt: refused without a callsign, answered with one', async () 
   tnc.promptCall = 'LU0ABC-2';
   await tnc.find(9600);
   assert.equal(fake.values.MYCALL, 'LU0ABC-2');
+  await line.close();
+});
+
+const withoutDate = (text) => text.replace(/^# DATE .*\n/m, '');
+
+test('backup, restore onto another TNC, backup again: same file', { timeout: 90000 }, async () => {
+  const a = new FakeTNC();
+  const ca = connect(a);
+  const { cfg } = validate({ mode: 'wide', call: 'LU0ABC-1', alias: 'OTTO', beacon: true, lat: -41.1, lon: -71.3 });
+  await setup(ca.tnc, cfg, 9600);
+  a.values.RTEXT = 'secret pass';
+  const first = (await backup(ca.tnc, 9600)).text;
+  await ca.line.close();
+
+  const b = new FakeTNC({ intface: 'NEWUSER', mycall: 'NOCALL', baud: 4800 });
+  const cb = connect(b);
+  const result = await restore(cb.tnc, readBackup(first));
+  assert.deepEqual(result.failed, []);
+  assert.deepEqual(result.differ, []);
+  assert.ok(result.sent.includes('LT 1') && result.sent.includes('RTEXT'));
+  assert.ok(!cb.log.some((l) => l.includes('secret pass')), 'the password is never logged');
+  assert.equal(b.tncBaud, 9600);
+  assert.equal(withoutDate((await backup(cb.tnc, 9600)).text), withoutDate(first));
+  await cb.line.close();
+});
+
+test('restore refuses another firmware unless forced', { timeout: 90000 }, async () => {
+  const text = '# MODEL KPC3P\n# VERSION 9.1\nABAUD    9600\nINTFACE  TERMINAL\nMYCALL   N0CALL-10\n'
+    + 'UIDUPE   30\nHID      OFF\nXMITOK   ON\n';
+  const fake = new FakeTNC({ version: '8.3' });
+  const { line, tnc } = connect(fake);
+  await assert.rejects(restore(tnc, readBackup(text)), /backup is from KPC3P 9\.1, TNC is KPC3P 8\.3/);
+  assert.ok(!fake.sent.includes('RESTORE DEFAULT'));
+  const result = await restore(tnc, readBackup(text), { force: true });
+  assert.deepEqual(result.skipped, ['UIDUPE']);
+  assert.equal(fake.values.HID, 'OFF');
   await line.close();
 });

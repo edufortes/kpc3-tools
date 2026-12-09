@@ -3,7 +3,8 @@
 
 import {
   BAUDS, ERROR_MARKS, Firmware, KISS_EXIT, KNOWN_PARAMS, SECRET, baseSettings, beaconSettings, displayParams,
-  formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion, tocall,
+  ConfigError, LAST, commandsFor, formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion,
+  parseVersionModel, tocall,
 } from './kpc3.js';
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -306,16 +307,17 @@ export class TNC {
 
   /** Version without a reset where possible: VERSION exists on 9.x only. */
   async version() {
-    const v = parseVersion(await this.cmd('VERSION', { check: false, quiet: true }));
-    if (v) return { version: v, banner: null };
+    const answer = await this.cmd('VERSION', { check: false, quiet: true });
+    const v = parseVersion(answer);
+    if (v) return { model: parseVersionModel(answer), version: v, banner: null };
     const banner = await this.reset();
-    return { version: parseBanner(banner)[1], banner };
+    const [model, version] = parseBanner(banner);
+    return { model, version, banner };
   }
 
   /** Detect without changing anything (one soft RESET on 8.3). */
   async detect() {
-    const { version, banner } = await this.version();
-    const [model] = banner ? parseBanner(banner) : [null];
+    const { model, version } = await this.version();
     const display = await this.display();
     let params = displayParams(display);
     if (isNewuser(display) || !params.has('UIDIGI')) params = null;
@@ -455,11 +457,12 @@ export async function readSettings(tnc, baud) {
   return formFromDisplay(display);
 }
 
-/** Read the configuration as a backup file (kpc3-backup.py backup). */
+/** Read the configuration as a backup file (kpc3-backup.py backup). On 9.x the
+ *  version comes from VERSION; 8.3 has none and needs the RESET banner. */
 export async function backup(tnc, baud) {
   await tnc.find(baud);
-  const [model, version] = parseBanner(await tnc.reset());
-  if (!model) throw new TNCError('could not read the firmware version from the RESET banner');
+  const { model, version } = await tnc.version();
+  if (!model || !version) throw new TNCError('could not read the model and firmware version');
   tnc.log(`Model ${model}, firmware ${version}`);
   const display = await tnc.display();
   if (!display.includes('MYCALL')) throw new TNCError('DISPLAY output looks incomplete');
@@ -472,4 +475,68 @@ export async function backup(tnc, baud) {
     filename: `kantronics-${model}-${version}-${date}.txt`,
     text: `# MODEL ${model}\n# VERSION ${version}\n# DATE ${date} ${time}\n${display.trimEnd()}\n`,
   };
+}
+
+/**
+ * Factory-reset the TNC and load a backup (kpc3-backup.py restore), then read
+ * it back and list what the TNC does not show as in the file.
+ */
+export async function restore(tnc, bk, { force = false } = {}) {
+  await tnc.find(bk.baud, bk.mycall);
+  const [model, version] = parseBanner(await tnc.reset());
+  if (!model) throw new TNCError('could not read the firmware version from the RESET banner');
+  if (model !== bk.meta.MODEL || version !== bk.meta.VERSION) {
+    const msg = bk.source ? `backup is from ${bk.source}, TNC is ${model} ${version}`
+      : `backup has no MODEL/VERSION header, TNC is ${model} ${version}`;
+    if (!force) throw new TNCError(`${msg} (allow a different firmware to restore anyway)`);
+    tnc.log(`warning: ${msg}`);
+  }
+
+  await tnc.factoryReset(bk.baud, bk.mycall);
+  await tnc.cmd('INTFACE TERMINAL');
+  await tnc.reset();
+  await tnc.cmd('XMITOK OFF');
+  try {
+    await sendClock(tnc);
+  } catch (e) {
+    tnc.log(`warning: could not set clock (${e.message})`);
+  }
+
+  // Only send what differs from the factory defaults; the same DISPLAY tells
+  // which parameters this firmware has
+  const display = await tnc.display();
+  const [, defaults] = parse(display);
+  const fw = new Firmware(model, version, displayParams(display));
+  const sent = [];
+  const skipped = [];
+  const failed = [];
+  for (const [key, raw] of Object.entries(bk.wanted)) {
+    if (LAST.includes(key) || norm(raw) === norm(defaults[key] ?? '')) continue;
+    if (!fw.supports(key)) {
+      skipped.push(key);
+      continue;
+    }
+    try {
+      for (const c of commandsFor(key, raw)) {
+        await tnc.cmd(c);
+        await sleep(200);
+      }
+      sent.push(key);
+    } catch (e) {
+      if (!(e instanceof TNCError || e instanceof ConfigError)) throw e;
+      failed.push(`${key}: ${e.message}`);
+    }
+  }
+  await tnc.cmd(`XMITOK ${norm(bk.wanted.XMITOK || 'ON')}`);
+  await tnc.cmd(`ABAUD ${bk.baud}`);
+
+  // Read back before INTFACE changes (KISS leaves no prompt to ask)
+  const [, after] = parse(await tnc.display());
+  const differ = sent.filter((k) => norm(after[k] ?? '') !== norm(bk.wanted[k]));
+  if (bk.intface !== 'TERMINAL') {
+    await tnc.cmd(`INTFACE ${bk.intface}`);
+    await tnc.write('RESET\r');
+    tnc.log(`> RESET   (INTFACE ${bk.intface})`);
+  }
+  return { fw, sent, skipped, failed, differ };
 }

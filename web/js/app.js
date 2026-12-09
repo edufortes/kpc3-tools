@@ -1,11 +1,12 @@
 // The page: wizard, connection, terminal/monitor and tools.
 
 import {
-  ConfigError, DEFAULTS, Firmware, MODES, beaconSettings, beaconText, checkCall, mask, plan, validate,
+  ConfigError, DEFAULTS, Firmware, MODES, beaconSettings, beaconText, checkCall, formFromDisplay, mask, plan,
+  readBackup, restorePlan, validate,
 } from './kpc3.js';
 import {
-  CallsignPromptError, NewuserError, SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readSettings, sendClock,
-  setup, transmitBeacon,
+  CallsignPromptError, NewuserError, SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readSettings, restore,
+  sendClock, setup, transmitBeacon,
 } from './tnc.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -23,6 +24,7 @@ const state = {
   touched: new Set(),
   backedUp: false,
   newuser: false, // TNC seen in factory NEWUSER mode
+  restore: null, // backup file picked for a restore: { name, text, bk }
   logEl: null,
 };
 
@@ -163,6 +165,9 @@ function updateButtons(hasErrors = Object.keys(validate(readForm()).errors).leng
     'to-terminal']) {
     $(`#${id}`).disabled = state.busy || !connected;
   }
+  $('#restore-go').disabled = state.busy || !connected || !state.restore || !$('#restore-ok').checked
+    || (restoreNeedsForce() && !$('#restore-force').checked);
+  $('#restore-backup').disabled = state.busy || !connected;
   $('#term-line').disabled = !connected || state.busy;
   $$('[data-send]').forEach((b) => { b.disabled = !connected || state.busy; });
   $('#connect').disabled = state.busy || !('serial' in navigator);
@@ -363,6 +368,7 @@ async function detect() {
   }
   state.fw = result.fw.params ? result.fw : new Firmware(result.fw.model, result.fw.version, null);
   showNewuser(result.newuser);
+  renderRestore();
   setStatus(`${result.fw} at ${result.found} baud · MYCALL ${result.mycall || '?'}`
     + (result.newuser ? ' · NEWUSER mode' : ''), result.newuser ? '' : 'ok');
   if (!form.call.value && result.mycall && result.mycall !== 'NOCALL') {
@@ -455,12 +461,8 @@ $('#to-terminal').addEventListener('click', async () => {
 
 const PRESETS = ['/#', '1#', 'S#'];
 
-$('#load-tnc').addEventListener('click', async () => {
-  const logEl = $('#setup-log');
-  logEl.innerHTML = '';
-  const result = await run(logEl, (tnc) => readSettings(tnc, Number($('#baud').value)));
-  if (!result) return;
-  const { values, notes } = result;
+/** Put values read from a TNC or a backup into the wizard. */
+function applyValues({ values, notes }, source) {
   const merged = { ...readForm(), ...values };
   if (values.symbol) {
     merged.symbolPreset = PRESETS.includes(values.symbol) ? values.symbol : 'custom';
@@ -471,10 +473,17 @@ $('#load-tnc').addEventListener('click', async () => {
   for (const n of [2, 3]) touchStep(n);
   moveMarker(true); // only if the map exists; step 3 builds it otherwise
   render();
-  log(`Loaded from the TNC: ${MODES[merged.mode].name.toLowerCase()} ${merged.call || ''}`
+  log(`Loaded from ${source}: ${MODES[merged.mode].name.toLowerCase()} ${merged.call || ''}`
     + (values.beacon ? `, beacon every ${values.interval} min` : ', no beacon'), 'ok');
   for (const note of notes) log(`note: ${note}`, 'err');
   log('Nothing was changed on the TNC. Review the steps, then apply.');
+}
+
+$('#load-tnc').addEventListener('click', async () => {
+  const logEl = $('#setup-log');
+  logEl.innerHTML = '';
+  const result = await run(logEl, (tnc) => readSettings(tnc, Number($('#baud').value)));
+  if (result) applyValues(result, 'the TNC');
 });
 
 async function downloadBackup(logEl) {
@@ -495,6 +504,111 @@ $('#gate-backup').addEventListener('click', async () => {
     $('#gate-ok').checked = true;
     updateButtons();
   }
+});
+
+// --- restore -----------------------------------------------------------------------------------
+
+function restoreNeedsForce() {
+  const r = state.restore;
+  if (!r) return false;
+  const fw = state.fw;
+  return !r.bk.source || Boolean(fw && fw.version !== '?' && (fw.model !== r.bk.meta.MODEL || fw.version !== r.bk.meta.VERSION));
+}
+
+function renderRestore() {
+  const r = state.restore;
+  $('#restore-info').hidden = !r;
+  if (!r) return;
+  const { bk } = r;
+  const items = [
+    bk.source ? `${r.name}: ${bk.source}${bk.meta.DATE ? `, saved ${bk.meta.DATE}` : ''}`
+      : `${r.name}: no MODEL/VERSION header (a raw DISPLAY capture?)`,
+    `MYCALL ${bk.mycall}, ${bk.baud} baud, INTFACE ${bk.intface}, ${Object.keys(bk.wanted).length} settings`,
+  ];
+  if (bk.secret) items.push('Holds a remote control password (RTEXT); it is restored but never shown.');
+  if (bk.intface === 'KISS') {
+    items.push('Ends in KISS mode: after the restore the TNC no longer answers commands. Use "Exit KISS" in the '
+      + 'terminal to get the prompt back.');
+  }
+  if (bk.newuser) items.push('Saved in NEWUSER mode: it holds only a few settings.');
+  if (bk.baud !== Number($('#baud').value)) items.push(`The computer will talk to the TNC at ${bk.baud} baud afterwards.`);
+  $('#restore-summary').innerHTML = '';
+  for (const text of items) {
+    const li = document.createElement('li');
+    li.textContent = text;
+    $('#restore-summary').append(li);
+  }
+  const force = restoreNeedsForce();
+  $('#restore-force-wrap').hidden = !force;
+  $('#restore-force-text').textContent = bk.source
+    ? `Restore anyway: the backup is from ${bk.source}, the TNC runs ${state.fw}. Settings this firmware lacks are skipped.`
+    : 'Restore anyway: the file does not say which firmware it came from.';
+  const fw = state.fw?.params ? state.fw : null;
+  const p = restorePlan(bk, fw);
+  $('#restore-cmds').textContent = [
+    '# only the settings that differ from the factory defaults are sent',
+    ...p.cmds.map(mask),
+    ...p.skipped.map((k) => `# skipped, not in firmware ${fw.version}: ${k}`),
+    ...p.problems.map((m) => `# ${m}`),
+  ].join('\n');
+  updateButtons();
+}
+
+$('#restore-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  state.restore = null;
+  state.logEl = $('#tools-log');
+  if (file) {
+    const text = await file.text();
+    try {
+      state.restore = { name: file.name, text, bk: readBackup(text) };
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      log(`Error: ${file.name}: ${err.message}`, 'err');
+    }
+  }
+  $('#restore-force').checked = false;
+  renderRestore();
+});
+
+$('#restore-force').addEventListener('change', () => updateButtons());
+$('#restore-ok').addEventListener('change', () => updateButtons());
+
+$('#restore-backup').addEventListener('click', async () => {
+  if (await downloadBackup($('#tools-log'))) {
+    $('#restore-ok').checked = true;
+    updateButtons();
+  }
+});
+
+$('#restore-go').addEventListener('click', async () => {
+  const { bk, name } = state.restore;
+  if (!confirm(`Factory-reset the TNC and load ${name} (${bk.mycall})?`)) return;
+  const result = await run($('#tools-log'), (tnc) => restore(tnc, bk, { force: $('#restore-force').checked }));
+  if (!result) return;
+  state.fw = result.fw;
+  $('#baud').value = String(bk.baud);
+  showNewuser(false);
+  setStatus(`${result.fw} at ${bk.baud} baud · MYCALL ${bk.mycall}`
+    + (bk.intface !== 'TERMINAL' ? ` · INTFACE ${bk.intface}` : ''), 'ok');
+  log(`Restored ${result.sent.length} settings that differ from the factory defaults.`, 'ok');
+  if (result.skipped.length) log(`Skipped, not in firmware ${result.fw.version}: ${result.skipped.join(', ')}`, 'err');
+  for (const f of result.failed) log(`Not restored: ${f}`, 'err');
+  if (result.differ.length) {
+    log(`Read back different from the file: ${result.differ.join(', ')}`, 'err');
+  } else if (!result.failed.length) {
+    log('Read back: the TNC shows every restored setting as in the file.', 'ok');
+  }
+  renderRestore();
+  render();
+});
+
+$('#restore-wizard').addEventListener('click', () => {
+  const logEl = $('#setup-log');
+  logEl.innerHTML = '';
+  state.logEl = logEl;
+  $('[data-tab="setup"]').click();
+  applyValues(formFromDisplay(state.restore.text), state.restore.name);
 });
 
 // --- tools ----------------------------------------------------------------------------------

@@ -205,3 +205,7 @@ form#form, .preview, .tool, .term-grid > * {
 
 footer { padding: 1rem 1.5rem 2rem; color: var(--muted); font-size: .82rem; }
 footer a { color: var(--accent); }
+
+details { margin: .75rem 0; }
+details summary { cursor: pointer; color: var(--muted); }
+.tool .summary { margin-top: .75rem; }
