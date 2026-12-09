@@ -328,6 +328,9 @@ function log(msg, cls = '') {
   else if (/^(warning|skip)/.test(msg)) line.className = 'err';
   el.append(line);
   el.scrollTop = el.scrollHeight;
+  // Bring the log into view if the action that writes to it is far down the page
+  const box = el.getBoundingClientRect();
+  if (box.bottom < 0 || box.top > window.innerHeight) el.scrollIntoView({ block: 'nearest' });
 }
 
 function showNewuser(on) {
@@ -791,7 +794,8 @@ function noteHeard(call, path) {
   tbody.innerHTML = '';
   for (const [c, h] of rows) {
     const tr = document.createElement('tr');
-    for (const v of [c, h.count, h.time.toLocaleTimeString(), h.path || 'direct']) {
+    // A zero-width space after each comma: long paths wrap between hops only
+    for (const v of [c, h.count, h.time.toLocaleTimeString(), (h.path || 'direct').replaceAll(',', ',\u200b')]) {
       const td = document.createElement('td');
       td.textContent = v;
       tr.append(td);

@@ -10,14 +10,29 @@ Command-line tools to factory-reset, configure, back up, restore and set the clo
 - `kpc3-clock.py`: show the TNC clock or set it from the host clock (NTP).
 - `kpc3lib.py`: shared serial and firmware-detection code used by the three tools; keep
   it in the same folder.
-- `web/`: a browser version (Chrome or Edge, Web Serial) with a setup wizard (fill-in
-  and wide APRS digipeaters, packet digipeater, PBBS) that can also read the current
-  settings, backup and restore, a "transmit beacon now" test, a terminal with a live
-  monitor, and the clock. See [web/README.md](web/README.md).
+- `web/`: the same in a web page, no installation: see [Web version](#web-version).
 
 > **Warning:** every setup mode of `kpc3-setup.py` and every `kpc3-backup.py restore` starts
 > with `RESTORE DEFAULT`, which wipes the TNC's current configuration (and PBBS
 > messages). Take a backup first.
+
+## Web version
+
+[`web/`](web/) does the same from a browser (Chrome, Edge or Opera on desktop,
+through the Web Serial API), with nothing to install:
+
+- a setup wizard for the fill-in and wide-coverage APRS digipeaters (with a
+  position beacon picked on a map), the packet digipeater, the PBBS and KISS,
+  with optional remote control, showing the exact commands before sending them;
+- **read settings from TNC**, to load a running configuration into the wizard;
+- backup and restore (same file format as `kpc3-backup.py`, with a read-back
+  check after the restore), clock, remote control, and **transmit beacon now**
+  to test the beacon;
+- a terminal with a live list of heard stations.
+
+![The web setup wizard](web/docs/screenshots/setup-type.png)
+
+Full guide with screenshots: [web/README.md](web/README.md).
 
 ## Requirements
 
