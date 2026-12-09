@@ -144,3 +144,16 @@ test('restore refuses another firmware unless forced', { timeout: 90000 }, async
   assert.equal(fake.values.HID, 'OFF');
   await line.close();
 });
+
+test('pbbs setup and read back', { timeout: 60000 }, async () => {
+  const fake = new FakeTNC();
+  const { line, tnc } = connect(fake);
+  const { cfg } = validate({ mode: 'pbbs', call: 'LU0ABC-5', pbbsSize: 200, ptext: 'Hello there' });
+  await setup(tnc, cfg, 9600);
+  assert.equal(fake.values.MYPBBS, 'LU0ABC-6');
+  assert.equal(fake.values.PBBS, '200');
+  const { values } = await readSettings(tnc, 9600);
+  assert.equal(values.mode, 'pbbs');
+  assert.equal(values.ptext, 'Hello there');
+  await line.close();
+});

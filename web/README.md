@@ -1,7 +1,8 @@
 # KPC-3 Plus web setup
 
 A browser page that talks to a Kantronics KPC-3 Plus over the serial port (Web
-Serial API) and sets it up as an APRS digipeater. It is a JavaScript port of
+Serial API) and sets it up as an APRS digipeater, a plain packet digipeater
+or a personal mailbox (PBBS). It is a JavaScript port of
 the Python tools in the parent folder and follows the same steps.
 
 Plain HTML, CSS and JavaScript modules: no framework, no build step.
@@ -10,18 +11,28 @@ Plain HTML, CSS and JavaScript modules: no framework, no build step.
 
 - **Connect**: finds the TNC at any baud rate, gets it out of KISS mode or a
   converse session, and reads the model, firmware and `MYCALL`.
-- **Digipeater setup** (wizard): choose **fill-in** (WIDE1-1) or **wide
-  coverage** (high site), set the station, an optional position beacon (on a
-  map), then review the exact commands and apply. It runs the same sequence as
-  `kpc3-setup.py fillin` / `fillin-beacon` / `wide`: `RESTORE DEFAULT`,
+- **Setup** (wizard): choose what the TNC does, set the station, then review
+  the exact commands and apply:
+  - **fill-in** (WIDE1-1) or **wide coverage** (high site) APRS digipeater,
+    with an optional position beacon set on a map;
+  - **packet digipeater** (no APRS): `DIGIPEAT ON` with an optional alias,
+    relays connected-mode frames too (e.g. to a Winlink gateway);
+  - **personal mailbox (PBBS)**: memory size, PBBS callsign (default MYCALL
+    with the next SSID), greeting (default: a welcome line with the main
+    commands, `%` for none) and, on 9.x, users at once (`PBUSERS`).
+
+  It runs the same sequence as `kpc3-setup.py fillin` / `fillin-beacon` /
+  `wide` / `digi` / `pbbs`: `RESTORE DEFAULT`,
   autobaud, callsign, `INTFACE TERMINAL`, reset, firmware check (settings the
   firmware lacks, such as `UIDUPE` on 8.3, are skipped), clock, settings. A
   full setup asks for a backup or an explicit confirmation first. **Update the
   beacon only** changes the beacon on a running TNC without a reset.
 - **Read settings from TNC**: reads the running configuration (`DISPLAY`) and
-  fills in the wizard: fill-in or wide (wide when `UITRACE WIDE` is set),
-  callsign, alias, trap paths (`UIDIGI` minus WIDE1-1), `DWAIT`, `UIDUPE`, `CD`,
-  `TXDELAY`, and the beacon from `LT 1` / `LTP 1` / `BLT 1` (position, symbol,
+  fills in the wizard. The kind of setup comes from `UIDIGI` with WIDE1-1
+  (fill-in, or wide when `UITRACE WIDE` is set), else `PBBS` with a `MYPBBS`
+  (mailbox), else `DIGIPEAT ON` (packet digipeater). Then callsign, alias, trap
+  paths (`UIDIGI` minus WIDE1-1), `DWAIT`, `UIDUPE`, `CD`, `TXDELAY`, the PBBS
+  settings, and the beacon from `LT 1` / `LTP 1` / `BLT 1` (position, symbol,
   comment, path, interval). Changes nothing on the TNC. It notes what it could
   not load, e.g. a TNC in factory state or an `LT 1` that is not a plain
   position.
@@ -61,7 +72,7 @@ Plain HTML, CSS and JavaScript modules: no framework, no build step.
 `RTEXT` (the remote password) is masked on screen, as in the Python tools.
 Backups contain it in clear text.
 
-Not in the page (yet): the `digi`, `kiss`, `pbbs` and `remote` modes.
+Not in the page (yet): the `kiss` and `remote` modes.
 
 ## Browsers
 
@@ -104,7 +115,8 @@ node --test tests/
 The tests run the real protocol code against the simulated TNC: finding it at
 another baud rate, leaving KISS mode, a full setup from `NEWUSER` mode on 8.3,
 reading the settings back after a setup, updating only the beacon,
-transmitting the beacon, a backup, NEWUSER mode and the callsign prompt, a
+transmitting the beacon, a PBBS setup read back, a backup, NEWUSER mode and
+the callsign prompt, a
 backup, restore onto another TNC and second backup giving the same file, and a
 restore refused onto another firmware unless forced.
 

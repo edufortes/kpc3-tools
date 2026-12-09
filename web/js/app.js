@@ -31,9 +31,9 @@ const state = {
 // --- form values ---------------------------------------------------------------
 
 const FIELDS = ['call', 'alias', 'traps', 'dwaitMs', 'uidupe', 'cd', 'txdelay', 'lat', 'lon', 'comment', 'path',
-  'interval'];
+  'interval', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers'];
 const STEP_FIELDS = {
-  2: ['call', 'alias', 'traps', 'dwait', 'uidupe', 'cd', 'txdelay'],
+  2: ['call', 'alias', 'traps', 'dwait', 'uidupe', 'cd', 'txdelay', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers'],
   3: ['lat', 'lon', 'symbol', 'comment', 'path', 'interval'],
 };
 // validate() reports dwait under its own name; the input is dwaitMs
@@ -80,11 +80,20 @@ function render() {
   const { cfg, errors } = validate(v);
   const mode = v.mode;
 
-  $$('[data-mode]').forEach((el) => { el.hidden = el.dataset.mode !== mode; });
+  $$('[data-mode]').forEach((el) => { el.hidden = !el.dataset.mode.split(' ').includes(mode); });
   $('[data-symbol-custom]').hidden = v.symbolPreset !== 'custom';
   $('#beacon-fields').hidden = !v.beacon;
-  form.comment.placeholder = MODES[mode].comment;
-  $('#comment-help').textContent = `Empty means "${MODES[mode].comment}".`;
+  const aprs = MODES[mode].aprs;
+  if (aprs) {
+    form.comment.placeholder = MODES[mode].comment;
+    $('#comment-help').textContent = `Empty means "${MODES[mode].comment}".`;
+  }
+  if (mode === 'pbbs') {
+    form.pbbsCall.placeholder = cfg.pbbsCall && !v.pbbsCall ? cfg.pbbsCall : 'N0CALL-11';
+    form.ptext.placeholder = cfg.ptext && !v.ptext ? cfg.ptext : 'Welcome to ...';
+    $('#ptext-help').textContent = `Up to 127 characters (${v.ptext.length} now). Empty: the greeting shown, `
+      + 'with the main commands. % for none.';
+  }
 
   // Field errors: only for fields the user has been through
   $$('.field-error', form).forEach((el) => el.remove());
@@ -102,7 +111,7 @@ function render() {
 
   // Beacon text
   let beacon = '';
-  if (v.beacon && !errors.lat && !errors.lon && !errors.symbol && !errors.comment) {
+  if (cfg.beacon && !errors.lat && !errors.lon && !errors.symbol && !errors.comment) {
     const text = beaconText(cfg);
     beacon = `${cfg.call || 'N0CALL'}>${firmware().tocall}${cfg.path ? `,${cfg.path}` : ''}:${text}\n`
       + `${text.length} of 128 characters`;
@@ -115,8 +124,8 @@ function render() {
   label.textContent = state.fw ? `${fw} · ${fw.tocall}` : 'firmware not detected';
   label.classList.toggle('ok', Boolean(state.fw));
   const beaconOnlyAction = v.action === 'beacon';
-  $('#action-beacon').hidden = !v.beacon;
-  if (!v.beacon && beaconOnlyAction) form.action.value = 'full';
+  $('#action-beacon').hidden = !cfg.beacon;
+  if (!cfg.beacon && beaconOnlyAction) form.action.value = 'full';
 
   const errs = Object.values(errors);
   if (errs.length) {
@@ -135,13 +144,21 @@ function render() {
 
   // Summary and gate
   $('#summary').innerHTML = '';
-  const items = [
-    `${MODES[mode].name} as ${cfg.call || '(no callsign)'}`,
-    mode === 'wide' ? `Answers WIDE1-1${cfg.traps?.length ? `, traps ${cfg.traps.join(', ')}` : ''}, WIDEn-N traced`
-      + (cfg.alias ? `, alias ${cfg.alias}` : '') : 'Answers WIDE1-1 only',
-    `DWAIT ${v.dwaitMs || 0} ms, UIDUPE ${v.uidupe} s, CD ${String(v.cd).toUpperCase()}`,
-    v.beacon ? `Beacon every ${v.interval} min via ${cfg.path || 'direct'}` : 'No beacon',
-  ];
+  const items = [`${MODES[mode].name} as ${cfg.call || '(no callsign)'}`];
+  if (mode === 'wide') {
+    items.push(`Answers WIDE1-1${cfg.traps?.length ? `, traps ${cfg.traps.join(', ')}` : ''}, WIDEn-N traced`
+      + (cfg.alias ? `, alias ${cfg.alias}` : ''));
+  } else if (mode === 'fillin') {
+    items.push('Answers WIDE1-1 only');
+  } else if (mode === 'digi') {
+    items.push(`Repeats frames via ${cfg.call || 'MYCALL'}${cfg.alias ? ` or ${cfg.alias}` : ''}, no APRS digipeating`);
+  } else {
+    items.push(`Mailbox ${cfg.pbbsCall || '?'}, ${v.pbbsSize} KB`
+      + (cfg.pbbsUsers ? `, ${cfg.pbbsUsers} users at once` : ''));
+    items.push(cfg.ptext === '%' ? 'No greeting' : `Greeting: ${cfg.ptext || '?'}`);
+  }
+  items.push((aprs ? `DWAIT ${v.dwaitMs || 0} ms, UIDUPE ${v.uidupe} s, ` : '') + `CD ${String(v.cd).toUpperCase()}`);
+  if (aprs) items.push(cfg.beacon ? `Beacon every ${v.interval} min via ${cfg.path || 'direct'}` : 'No beacon');
   for (const text of items) {
     const li = document.createElement('li');
     li.textContent = text;
@@ -432,7 +449,7 @@ $('#apply').addEventListener('click', async () => {
   state.fw = result.fw.params ? result.fw : state.fw;
   showNewuser(false);
   log(`Done: ${cfg.call} is a ${MODES[cfg.mode].name.toLowerCase()} on firmware ${result.fw}.`, 'ok');
-  const keys = /^(MYCALL|MYALIAS|INTFACE|ABAUD|DIGIPEAT|UIDIGI|UIDWAIT|UIFLOOD|UITRACE|UIDUPE|HID|DWAIT|CD|BEACON|BTEXT|PBBS|TXDELAY)\s/;
+  const keys = /^(MYCALL|MYALIAS|MYPBBS|INTFACE|ABAUD|DIGIPEAT|UIDIGI|UIDWAIT|UIFLOOD|UITRACE|UIDUPE|HID|DWAIT|CD|BEACON|BTEXT|PBBS|PBUSERS|PTEXT|TXDELAY)\s/;
   for (const line of result.display.split('\n')) if (keys.test(line)) log(mask(line));
   setStatus(`${result.fw} at ${baud} baud · MYCALL ${cfg.call}`, 'ok');
   render();
@@ -473,8 +490,8 @@ function applyValues({ values, notes }, source) {
   for (const n of [2, 3]) touchStep(n);
   moveMarker(true); // only if the map exists; step 3 builds it otherwise
   render();
-  log(`Loaded from ${source}: ${MODES[merged.mode].name.toLowerCase()} ${merged.call || ''}`
-    + (values.beacon ? `, beacon every ${values.interval} min` : ', no beacon'), 'ok');
+  const what = MODES[merged.mode].aprs ? (values.beacon ? `, beacon every ${values.interval} min` : ', no beacon') : '';
+  log(`Loaded from ${source}: ${MODES[merged.mode].name.toLowerCase()} ${merged.call || ''}${what}`, 'ok');
   for (const note of notes) log(`note: ${note}`, 'err');
   log('Nothing was changed on the TNC. Review the steps, then apply.');
 }

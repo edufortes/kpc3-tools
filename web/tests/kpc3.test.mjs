@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import {
   Firmware, aprsLat, aprsLon, commandsFor, displayParams, formFromDisplay, mask, parseVersionModel, readBackup,
-  restorePlan, modeSettings, parse, parseBanner, parseVersion, plan, tocall,
+  restorePlan, defaultPtext, modeSettings, nextSsid, parse, parseBanner, parseVersion, plan, tocall,
   validate,
 } from '../js/kpc3.js';
 
@@ -115,7 +115,7 @@ test('formFromDisplay on a factory TNC', () => {
   assert.equal(values.mode, 'fillin');
   assert.equal(values.beacon, false);
   assert.equal(values.txdelay, '');
-  assert.match(notes[0], /not set up as an APRS digipeater/);
+  assert.match(notes[0], /neither an APRS digipeater/);
 });
 
 test('commandsFor translates DISPLAY entries like kpc3-backup.py', () => {
@@ -145,4 +145,42 @@ test('readBackup and restorePlan', () => {
   assert.throws(() => readBackup('hello'), /does not look like a backup/);
   assert.throws(() => readBackup('MYCALL   X\nABAUD    1234\n'), /unsupported ABAUD/);
   assert.equal(parseVersionModel('KPC3PMX-D62703122-9.0N'), 'KPC3P');
+});
+
+test('digi settings match kpc3-setup.py', () => {
+  const cfg = ok({ mode: 'digi', call: 'N0CALL-10', alias: 'relay', beacon: true, lat: 1, lon: 1 });
+  assert.equal(cfg.beacon, false, 'no beacon outside the APRS modes');
+  assert.deepEqual(modeSettings(cfg, 'APN391'), [
+    'CD SOFTWARE', 'DIGIPEAT ON', 'MYALIAS RELAY', 'UIDIGI OFF', 'HID OFF', 'BEACON EVERY 0', 'MONITOR ON',
+    'MRPT ON', 'PBBS 0',
+  ]);
+  assert.ok(modeSettings(ok({ mode: 'digi', call: 'N0CALL' }), 'X').includes('MYALIAS %'));
+});
+
+test('pbbs settings match kpc3-setup.py', () => {
+  const cfg = ok({ mode: 'pbbs', call: 'N0CALL-10', pbbsUsers: 3 });
+  assert.equal(cfg.pbbsCall, 'N0CALL-11');
+  assert.deepEqual(modeSettings(cfg, 'APN391'), [
+    'CD SOFTWARE', 'PBBS 100', 'MYPBBS N0CALL-11', 'HID OFF', 'BEACON EVERY 0',
+    `PTEXT ${defaultPtext('N0CALL-11', 'N0CALL-10')}`, 'PBUSERS 3',
+  ]);
+  assert.equal(nextSsid('N0CALL-15'), 'N0CALL-0');
+  assert.ok(defaultPtext('ABCDEF-15', 'ABCDEF-14').length <= 114);
+  assert.ok(modeSettings(ok({ mode: 'pbbs', call: 'N0CALL', ptext: '%' }), 'X').includes('PTEXT %'));
+  assert.ok(modeSettings(ok({ mode: 'pbbs', call: 'N0CALL', ptext: 'Hi' }), 'X').includes('PTEXT Hi'));
+  const bad = validate({ mode: 'pbbs', call: 'N0CALL-1', pbbsCall: 'n0call-1', ptext: 'x'.repeat(128), pbbsUsers: 11 });
+  assert.deepEqual(Object.keys(bad.errors).sort(), ['pbbsCall', 'pbbsUsers', 'ptext']);
+});
+
+test('formFromDisplay recognises digi and pbbs', () => {
+  const digi = formFromDisplay('MYCALL   N0CALL-10\nDIGIPEAT ON\nUIDIGI   OFF\nMYALIAS  RELAY\nPBBS     0\n');
+  assert.equal(digi.values.mode, 'digi');
+  assert.equal(digi.values.alias, 'RELAY');
+  assert.deepEqual(digi.notes, []);
+  const pbbs = formFromDisplay(`MYCALL   N0CALL-10\nDIGIPEAT ON\nUIDIGI   OFF\nPBBS     480\nMYPBBS   N0CALL-1\n`
+    + `PTEXT    ${defaultPtext('N0CALL-1', 'N0CALL-10')}\nPBUSERS  2\n`);
+  assert.deepEqual(pbbs.values, {
+    call: 'N0CALL-10', mode: 'pbbs', pbbsCall: 'N0CALL-1', pbbsSize: 480, ptext: '', pbbsUsers: 2, beacon: false,
+  });
+  assert.equal(formFromDisplay('MYCALL   X\nPBBS     100\nMYPBBS   X-1\nPTEXT    \n').values.ptext, '%');
 });

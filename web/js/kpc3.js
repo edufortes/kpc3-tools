@@ -193,10 +193,27 @@ function intIn(value, lo, hi, what) {
 const list = (value) => (Array.isArray(value) ? value : String(value ?? '').split(','))
   .map((s) => s.trim()).filter(Boolean);
 
+// aprs: the APRS digipeaters, which can also send a position beacon
 export const MODES = {
-  fillin: { name: 'Fill-in digipeater', comment: 'WIDE1-1 Fill-in Digi' },
-  wide: { name: 'Wide-area digipeater', comment: 'Wide-area Digi' },
+  fillin: { name: 'Fill-in digipeater', comment: 'WIDE1-1 Fill-in Digi', aprs: true },
+  wide: { name: 'Wide-area digipeater', comment: 'Wide-area Digi', aprs: true },
+  digi: { name: 'Packet digipeater', aprs: false },
+  pbbs: { name: 'Personal mailbox (PBBS)', aprs: false },
 };
+
+export const TEXT_MAX = 127; // PTEXT, RTEXT: longer input is refused ("Input ignored")
+
+export function nextSsid(call) {
+  const [base, ssid] = call.split('-');
+  return `${base}-${(Number(ssid || 0) + 1) % 16}`;
+}
+
+/** Greeting with the commands a visitor needs; at most 114 chars for any callsign. */
+export function defaultPtext(pbbsCall, call) {
+  const sysop = call.split('-')[0];
+  return `Welcome to ${pbbsCall} PBBS, sysop ${sysop}. L=list LM=mine R n=read `
+    + 'S call=send SB ALL=bulletin K n=kill H=help B=bye';
+}
 
 export const DEFAULTS = {
   mode: 'fillin',
@@ -214,6 +231,10 @@ export const DEFAULTS = {
   comment: '',
   path: 'WIDE2-1',
   interval: 30,
+  pbbsCall: '', // empty: MYCALL with SSID + 1
+  pbbsSize: 100,
+  ptext: '', // empty: the default greeting, '%': none
+  pbbsUsers: '', // empty: firmware default
 };
 
 /**
@@ -222,7 +243,8 @@ export const DEFAULTS = {
  */
 export function validate(input) {
   const o = { ...DEFAULTS, ...input };
-  const cfg = { mode: o.mode in MODES ? o.mode : 'fillin', beacon: Boolean(o.beacon) };
+  const mode = o.mode in MODES ? o.mode : 'fillin';
+  const cfg = { mode, beacon: Boolean(o.beacon) && MODES[mode].aprs };
   const errors = {};
   const field = (name, fn) => {
     try {
@@ -240,11 +262,32 @@ export function validate(input) {
     return cd;
   });
   field('txdelay', () => (String(o.txdelay).trim() === '' ? null : intIn(o.txdelay, 0, 120, 'TXDELAY')));
-  field('dwait', () => Math.round(intIn(o.dwaitMs, 0, 2550, 'DWAIT (ms)') / 10));
-  field('uidupe', () => intIn(o.uidupe, 0, 255, 'UIDUPE (seconds)'));
-
-  if (cfg.mode === 'wide') {
+  if (MODES[mode].aprs) {
+    field('dwait', () => Math.round(intIn(o.dwaitMs, 0, 2550, 'DWAIT (ms)') / 10));
+    field('uidupe', () => intIn(o.uidupe, 0, 255, 'UIDUPE (seconds)'));
+  }
+  if (mode === 'wide' || mode === 'digi') {
     field('alias', () => (String(o.alias).trim() ? checkCall(o.alias, 'alias') : null));
+  }
+  if (mode === 'pbbs') {
+    field('pbbsCall', () => {
+      const call = String(o.pbbsCall).trim() ? checkCall(o.pbbsCall, 'PBBS callsign')
+        : (errors.call ? null : nextSsid(cfg.call));
+      if (call && call === cfg.call) throw new ConfigError('the PBBS callsign must differ from MYCALL');
+      return call;
+    });
+    field('pbbsSize', () => intIn(o.pbbsSize, 1, 1024, 'PBBS memory (KB)'));
+    field('ptext', () => {
+      const t = String(o.ptext ?? '');
+      if (!PRINTABLE_RE.test(t)) throw new ConfigError('greeting must be plain printable ASCII');
+      if (t.length > TEXT_MAX) throw new ConfigError(`greeting too long (${t.length} > ${TEXT_MAX} characters)`);
+      if (t.trim() === '%') return '%';
+      return t.trim() ? t : (cfg.pbbsCall && cfg.call ? defaultPtext(cfg.pbbsCall, cfg.call) : '');
+    });
+    field('pbbsUsers', () => (String(o.pbbsUsers).trim() === '' ? null : intIn(o.pbbsUsers, 1, 10, 'PBBS users')));
+  }
+
+  if (mode === 'wide') {
     field('traps', () => {
       const traps = list(o.traps).map((t) => checkCall(t, 'trap path'));
       if (traps.length > 3) throw new ConfigError('at most 3 trap paths (UIDIGI takes 4 calls, one is WIDE1-1)');
@@ -354,8 +397,37 @@ export function beaconSettings(cfg, toCall) {
   ];
 }
 
+function digiSettings(cfg) {
+  // Plain AX.25 digipeater, no APRS: repeats any frame (also connected mode,
+  // e.g. Winlink) whose next unused hop is MYCALL or MYALIAS
+  return [
+    'DIGIPEAT ON',
+    `MYALIAS ${cfg.alias || '%'}`,
+    'UIDIGI OFF',
+    'HID OFF',
+    'BEACON EVERY 0',
+    'MONITOR ON',
+    'MRPT ON',
+    'PBBS 0',
+  ];
+}
+
+function pbbsSettings(cfg) {
+  const cmds = [
+    `PBBS ${cfg.pbbsSize}`,
+    `MYPBBS ${cfg.pbbsCall}`,
+    'HID OFF',
+    'BEACON EVERY 0',
+    `PTEXT ${cfg.ptext || '%'}`,
+  ];
+  if (cfg.pbbsUsers !== null && cfg.pbbsUsers !== undefined) cmds.push(`PBUSERS ${cfg.pbbsUsers}`); // 9.x only
+  return cmds;
+}
+
+const SETTINGS = { fillin: fillinSettings, wide: wideSettings, digi: digiSettings, pbbs: pbbsSettings };
+
 export function modeSettings(cfg, toCall) {
-  let cmds = cfg.mode === 'wide' ? wideSettings(cfg) : fillinSettings(cfg);
+  let cmds = SETTINGS[cfg.mode](cfg);
   if (cfg.beacon) cmds = cmds.filter((c) => !c.startsWith('BEACON')).concat(beaconSettings(cfg, toCall));
   return commonSettings(cfg).concat(cmds);
 }
@@ -398,13 +470,29 @@ export function formFromDisplay(display) {
   const uidigiOn = /^ON\b/.test(uidigi);
   const uiCalls = uidigi.replace(/^(ON|OFF)\s*/, '').split(',').map((c) => c.trim()).filter(Boolean);
   const traced = /^WIDE\b/.test(norm(s.UITRACE || ''));
-  values.mode = traced ? 'wide' : 'fillin';
-  if (!uidigiOn || !uiCalls.includes('WIDE1-1')) {
-    notes.push('UIDIGI does not answer WIDE1-1: the TNC is not set up as an APRS digipeater yet');
+  const pbbsKb = Number(firstNumber(s.PBBS) || 0);
+  const mypbbs = norm(s.MYPBBS || '');
+  if (uidigiOn && uiCalls.includes('WIDE1-1')) {
+    values.mode = traced ? 'wide' : 'fillin';
+  } else if (pbbsKb > 0 && mypbbs) {
+    values.mode = 'pbbs';
+  } else if (/^ON\b/.test(norm(s.DIGIPEAT || ''))) {
+    values.mode = 'digi';
+    if (pbbsKb > 0) notes.push('PBBS memory is on without a MYPBBS: this looks like the factory defaults');
+  } else {
+    values.mode = 'fillin';
+    notes.push('neither an APRS digipeater, a packet digipeater nor a PBBS is set up on the TNC');
   }
-  if (values.mode === 'wide') {
-    values.traps = uiCalls.filter((c) => c !== 'WIDE1-1').join(',');
-    values.alias = norm(s.MYALIAS || '');
+  if (values.mode === 'wide') values.traps = uiCalls.filter((c) => c !== 'WIDE1-1').join(',');
+  if (values.mode === 'wide' || values.mode === 'digi') values.alias = norm(s.MYALIAS || '');
+  if (values.mode === 'pbbs') {
+    values.pbbsCall = mypbbs;
+    values.pbbsSize = pbbsKb;
+    const ptext = (s.PTEXT || '').trim();
+    // The default greeting stays implicit, so it follows a changed callsign
+    values.ptext = !ptext ? '%' : (values.call && ptext === defaultPtext(mypbbs, values.call) ? '' : ptext);
+    const users = firstNumber(s.PBUSERS);
+    if (users !== null) values.pbbsUsers = Number(users);
   }
 
   const dwait = firstNumber(s.DWAIT);
