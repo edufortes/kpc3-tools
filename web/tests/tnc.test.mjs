@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { validate } from '../js/kpc3.js';
 import {
-  SerialLine, TNC, backup, beaconOnly, readSettings, setup, transmitBeacon,
+  CallsignPromptError, NewuserError, SerialLine, TNC, backup, beaconOnly, readSettings, setup, transmitBeacon,
 } from '../js/tnc.js';
 import { FakeTNC } from './fake-tnc.mjs';
 
@@ -81,5 +81,29 @@ test('beacon only, transmit beacon now, backup', async () => {
   assert.match(filename, /^kantronics-KPC3P-9\.1-\d{4}-\d{2}-\d{2}\.txt$/);
   assert.match(text, /^# MODEL KPC3P\n# VERSION 9\.1\n# DATE /);
   assert.match(text, /\nMYCALL   N0CALL-10\n/);
+  await line.close();
+});
+
+test('NEWUSER mode: detected, refused for reading, left with INTFACE TERMINAL', async () => {
+  const fake = new FakeTNC({ intface: 'NEWUSER' });
+  const { line, tnc } = connect(fake);
+  await tnc.find(9600);
+  assert.equal((await tnc.detect()).newuser, true);
+  await assert.rejects(readSettings(tnc, 9600), NewuserError);
+  await assert.rejects(backup(tnc, 9600), NewuserError);
+  const after = await tnc.leaveNewuser();
+  assert.equal(after.newuser, false);
+  assert.ok(after.fw.params.has('UIDUPE'));
+  assert.equal((await readSettings(tnc, 9600)).values.call, 'N0CALL-10');
+  await line.close();
+});
+
+test('callsign prompt: refused without a callsign, answered with one', async () => {
+  const fake = new FakeTNC({ state: 'callsign' });
+  const { line, tnc } = connect(fake);
+  await assert.rejects(tnc.find(9600), CallsignPromptError);
+  tnc.promptCall = 'LU0ABC-2';
+  await tnc.find(9600);
+  assert.equal(fake.values.MYCALL, 'LU0ABC-2');
   await line.close();
 });

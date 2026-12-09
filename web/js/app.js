@@ -1,10 +1,11 @@
 // The page: wizard, connection, terminal/monitor and tools.
 
 import {
-  DEFAULTS, Firmware, MODES, beaconSettings, beaconText, mask, plan, validate,
+  ConfigError, DEFAULTS, Firmware, MODES, beaconSettings, beaconText, checkCall, mask, plan, validate,
 } from './kpc3.js';
 import {
-  SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readSettings, sendClock, setup, transmitBeacon,
+  CallsignPromptError, NewuserError, SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readSettings, sendClock,
+  setup, transmitBeacon,
 } from './tnc.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -21,6 +22,7 @@ const state = {
   step: 1,
   touched: new Set(),
   backedUp: false,
+  newuser: false, // TNC seen in factory NEWUSER mode
   logEl: null,
 };
 
@@ -157,7 +159,8 @@ function updateButtons(hasErrors = Object.keys(validate(readForm()).errors).leng
   const full = form.action.value === 'full';
   $('#apply').disabled = state.busy || !connected || hasErrors || (full && !$('#gate-ok').checked);
   $('#apply').textContent = connected ? 'Apply to TNC' : 'Connect the TNC to apply';
-  for (const id of ['tx-beacon', 'do-backup', 'clock-read', 'clock-set', 'show', 'gate-backup', 'load-tnc']) {
+  for (const id of ['tx-beacon', 'do-backup', 'clock-read', 'clock-set', 'show', 'gate-backup', 'load-tnc',
+    'to-terminal']) {
     $(`#${id}`).disabled = state.busy || !connected;
   }
   $('#term-line').disabled = !connected || state.busy;
@@ -291,6 +294,25 @@ function log(msg, cls = '') {
   el.scrollTop = el.scrollHeight;
 }
 
+function showNewuser(on) {
+  state.newuser = on;
+  $('#newuser').hidden = !on;
+}
+
+/** A new TNC waits for its callsign before anything else: ask for one. */
+function askCallsign() {
+  const answer = prompt('The TNC is new and asks for its callsign (MYCALL) before anything else. '
+    + 'Callsign to give it:', form.call.value);
+  if (answer === null) return null;
+  try {
+    return checkCall(answer);
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    alert(e.message);
+    return null;
+  }
+}
+
 /** Run one TNC operation: one at a time, logged, errors shown. */
 async function run(logEl, fn) {
   if (state.busy) return;
@@ -298,8 +320,18 @@ async function run(logEl, fn) {
   state.logEl = logEl;
   updateButtons();
   try {
-    return await fn(state.tnc);
+    try {
+      return await fn(state.tnc);
+    } catch (e) {
+      if (!(e instanceof CallsignPromptError)) throw e;
+      const call = askCallsign();
+      if (!call) throw e;
+      state.tnc.promptCall = call;
+      log(`Answering the callsign prompt with ${call}`);
+      return await fn(state.tnc);
+    }
   } catch (e) {
+    if (e instanceof NewuserError) showNewuser(true);
     log(`Error: ${e.message}`, 'err');
     if (!(e instanceof TNCError)) console.error(e);
     return undefined;
@@ -330,7 +362,9 @@ async function detect() {
     return;
   }
   state.fw = result.fw.params ? result.fw : new Firmware(result.fw.model, result.fw.version, null);
-  setStatus(`${result.fw} at ${result.found} baud · MYCALL ${result.mycall || '?'}`, 'ok');
+  showNewuser(result.newuser);
+  setStatus(`${result.fw} at ${result.found} baud · MYCALL ${result.mycall || '?'}`
+    + (result.newuser ? ' · NEWUSER mode' : ''), result.newuser ? '' : 'ok');
   if (!form.call.value && result.mycall && result.mycall !== 'NOCALL') {
     form.call.value = result.mycall;
   }
@@ -357,6 +391,7 @@ async function disconnect() {
   if (!state.line) return;
   await state.line.close();
   Object.assign(state, { port: null, line: null, tnc: null, fw: null });
+  showNewuser(false);
   $('#disconnect').hidden = true;
   setStatus('Not connected');
   render();
@@ -389,10 +424,30 @@ $('#apply').addEventListener('click', async () => {
   const result = await run(logEl, (tnc) => setup(tnc, cfg, baud));
   if (!result) return;
   state.fw = result.fw.params ? result.fw : state.fw;
+  showNewuser(false);
   log(`Done: ${cfg.call} is a ${MODES[cfg.mode].name.toLowerCase()} on firmware ${result.fw}.`, 'ok');
   const keys = /^(MYCALL|MYALIAS|INTFACE|ABAUD|DIGIPEAT|UIDIGI|UIDWAIT|UIFLOOD|UITRACE|UIDUPE|HID|DWAIT|CD|BEACON|BTEXT|PBBS|TXDELAY)\s/;
   for (const line of result.display.split('\n')) if (keys.test(line)) log(mask(line));
   setStatus(`${result.fw} at ${baud} baud · MYCALL ${cfg.call}`, 'ok');
+  render();
+});
+
+$('#to-terminal').addEventListener('click', async () => {
+  const logEl = $('#newuser-log');
+  logEl.innerHTML = '';
+  const baud = Number($('#baud').value);
+  const result = await run(logEl, async (tnc) => {
+    const found = await tnc.find(baud);
+    return { found, ...(await tnc.leaveNewuser()) };
+  });
+  if (!result) return;
+  if (result.newuser) {
+    log('Still in NEWUSER mode after the reset.', 'err');
+    return;
+  }
+  state.fw = result.fw.params ? result.fw : state.fw;
+  showNewuser(false);
+  setStatus(`${result.fw} at ${result.found} baud · MYCALL ${result.mycall || '?'}`, 'ok');
   render();
 });
 

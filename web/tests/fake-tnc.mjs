@@ -92,6 +92,8 @@ export class FakeTNC {
           this.values.MYCALL = line;
           this.state = 'prompt';
           this.emit('\r\ncmd:');
+        } else {
+          this.emit('\r\nENTER YOUR CALLSIGN=>');
         }
         continue;
       }

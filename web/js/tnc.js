@@ -9,6 +9,10 @@ import {
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class TNCError extends Error {}
+/** The TNC is in factory NEWUSER mode: DISPLAY is incomplete, some commands are refused. */
+export class NewuserError extends TNCError {}
+/** The TNC waits at 'ENTER YOUR CALLSIGN=>' and nobody gave a callsign to answer with. */
+export class CallsignPromptError extends TNCError {}
 
 const encode = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0) & 0xff);
 
@@ -139,6 +143,7 @@ export class TNC {
     this.line = line;
     this.log = log;
     this.lastProbe = '';
+    this.promptCall = null; // callsign to answer the factory prompt with, if no other is given
   }
 
   get baud() {
@@ -167,8 +172,9 @@ export class TNC {
 
   /** A new or freshly reset TNC can wait at 'ENTER YOUR CALLSIGN=>' and answer nothing else. */
   async answerCallsign(mycall) {
+    mycall ||= this.promptCall;
     if (!mycall) {
-      throw new TNCError("the TNC is at its factory 'ENTER YOUR CALLSIGN' prompt (nothing configured yet): "
+      throw new CallsignPromptError("the TNC is at its factory 'ENTER YOUR CALLSIGN' prompt (nothing configured yet): "
         + 'run the setup first');
     }
     this.log(`TNC asks for callsign, sending ${mycall}`);
@@ -287,7 +293,7 @@ export class TNC {
     const [model, version] = parseBanner(banner);
     const display = await this.display();
     let params = displayParams(display);
-    if (display.includes('INTFACE  NEWUSER') || !params.has('UIDIGI')) {
+    if (isNewuser(display) || !params.has('UIDIGI')) {
       // NEWUSER mode lists only a few parameters: not a usable reference
       this.log('warning: TNC is in NEWUSER mode, firmware parameters unknown');
       params = null;
@@ -312,10 +318,25 @@ export class TNC {
     const [model] = banner ? parseBanner(banner) : [null];
     const display = await this.display();
     let params = displayParams(display);
-    if (display.includes('INTFACE  NEWUSER') || !params.has('UIDIGI')) params = null;
+    if (isNewuser(display) || !params.has('UIDIGI')) params = null;
     const fw = new Firmware(model || 'KPC3P', version || '?', params);
     const mycall = /^MYCALL\s+(\S+)/m.exec(display)?.[1] || null;
-    return { fw, display, mycall };
+    return { fw, display, mycall, newuser: isNewuser(display) };
+  }
+
+  /** Leave NEWUSER mode: INTFACE TERMINAL and a reset, nothing else changes. */
+  async leaveNewuser() {
+    await this.cmd('INTFACE TERMINAL');
+    await this.reset();
+    return this.detect();
+  }
+}
+
+export const isNewuser = (display) => /^INTFACE\s+NEWUSER/m.test(display);
+
+function refuseNewuser(display, what) {
+  if (isNewuser(display)) {
+    throw new NewuserError(`the TNC is in NEWUSER mode (factory state), ${what}: switch it to TERMINAL first`);
   }
 }
 
@@ -430,9 +451,7 @@ export async function readSettings(tnc, baud) {
   await tnc.find(baud);
   const display = await tnc.display();
   if (!display.includes('MYCALL')) throw new TNCError('DISPLAY output looks incomplete');
-  if (display.includes('INTFACE  NEWUSER')) {
-    throw new TNCError('the TNC is in NEWUSER mode (factory state): nothing to read, run a full setup');
-  }
+  refuseNewuser(display, 'DISPLAY shows only a few settings');
   return formFromDisplay(display);
 }
 
@@ -444,9 +463,7 @@ export async function backup(tnc, baud) {
   tnc.log(`Model ${model}, firmware ${version}`);
   const display = await tnc.display();
   if (!display.includes('MYCALL')) throw new TNCError('DISPLAY output looks incomplete');
-  if (display.includes('INTFACE  NEWUSER')) {
-    tnc.log('warning: TNC is in NEWUSER mode, DISPLAY lists only a few settings');
-  }
+  refuseNewuser(display, 'a backup would hold only a few settings');
   const now = new Date();
   const p = (n) => String(n).padStart(2, '0');
   const date = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;

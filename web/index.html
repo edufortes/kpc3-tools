@@ -31,6 +31,16 @@
   form and see the commands it would send.
 </div>
 
+<div id="newuser" class="banner warn" hidden>
+  <strong>The TNC is in NEWUSER mode.</strong> That is its factory state, after a reset to defaults or a
+  cold start (for example a flat coin cell): <code>DISPLAY</code> shows only a few settings and some commands
+  are refused. A full setup or a restore deals with it by itself. To read the settings, make a backup or use
+  the terminal, switch it to TERMINAL mode first (<code>INTFACE TERMINAL</code> and a reset; nothing else
+  changes).
+  <div class="row"><button type="button" id="to-terminal" class="primary">Switch to TERMINAL mode</button></div>
+  <pre id="newuser-log" class="mono log"></pre>
+</div>
+
 <nav class="tabs" role="tablist">
   <button role="tab" data-tab="setup" aria-selected="true">Digipeater setup</button>
   <button role="tab" data-tab="terminal">Terminal and monitor</button>
