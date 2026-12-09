@@ -1,0 +1,160 @@
+// A small KPC-3 simulator shaped like a Web Serial port, for the tests.
+// It knows the prompt, autobaud, the callsign prompt, KISS exit, NEWUSER mode,
+// RESET, DISPLAY, VERSION and setting parameters. Not a full TNC.
+
+import { KNOWN_PARAMS } from '../js/kpc3.js';
+
+const FACTORY = {
+  MYCALL: 'NOCALL', INTFACE: 'NEWUSER', ABAUD: '0', UIDIGI: 'OFF', DIGIPEAT: 'ON', HID: 'ON',
+  CD: 'INTERNAL', DWAIT: '0', UIDWAIT: 'OFF', UIDUPE: '0', PBBS: '480', MONITOR: 'ON', MRPT: 'ON',
+  BEACON: 'EVERY 0', BTEXT: '', MYALIAS: '', XMITOK: 'ON', TXDELAY: '30', UITRACE: 'disabled,30',
+  UIFLOOD: 'disabled,28,ID', RTEXT: '', UNPROTO: 'CQ', CR: 'ON',
+};
+
+export class FakeTNC {
+  constructor({ baud = 9600, version = '9.1', state = 'prompt', intface = 'TERMINAL', mycall = 'N0CALL-10' } = {}) {
+    this.tncBaud = baud;
+    this.version = version;
+    this.state = state; // prompt | autobaud | callsign | kiss
+    this.values = { ...FACTORY, INTFACE: intface, MYCALL: mycall, ABAUD: String(baud) };
+    this.active = intface; // INTFACE only changes on RESET
+    this.multi = {};
+    this.input = '';
+    this.sent = []; // command lines received at the prompt
+    this.transmitted = []; // frames sent in CONVERSE mode
+    this.portBaud = null;
+  }
+
+  // --- SerialPort shape ---
+  async open({ baudRate }) {
+    if (this.portBaud !== null) throw new Error('already open');
+    this.portBaud = baudRate;
+    this.readable = new ReadableStream({ start: (c) => { this.out = c; } });
+    this.writable = new WritableStream({ write: (chunk) => this.receive(chunk) });
+  }
+
+  async close() {
+    this.portBaud = null;
+    this.readable = null;
+    this.writable = null;
+  }
+
+  async setSignals() {}
+
+  // --- behaviour ---
+  emit(text) {
+    if (this.portBaud !== this.tncBaud) return; // wrong speed: nothing readable
+    const out = this.out;
+    setTimeout(() => {
+      try {
+        out.enqueue(Uint8Array.from(text, (c) => c.charCodeAt(0)));
+      } catch { /* closed meanwhile */ }
+    }, 5);
+  }
+
+  receive(bytes) {
+    const text = String.fromCharCode(...bytes);
+    if (this.state === 'autobaud') {
+      if (text.includes('*')) {
+        this.tncBaud = this.portBaud;
+        this.values.ABAUD = String(this.portBaud);
+        this.state = 'callsign';
+        this.emit('\r\nENTER YOUR CALLSIGN=>');
+      }
+      return;
+    }
+    if (this.portBaud !== this.tncBaud) return;
+    if (this.state === 'kiss') {
+      if (text.includes('\xc0\xff\xc0')) this.state = 'prompt';
+      return;
+    }
+    for (const ch of text) {
+      if (ch === '\x03') {
+        if (this.state === 'converse') {
+          this.state = 'prompt';
+          this.input = '';
+          this.emit('\r\ncmd:');
+        }
+        continue;
+      }
+      if (ch !== '\r') {
+        this.input += ch;
+        continue;
+      }
+      const line = this.input.trim();
+      this.input = '';
+      if (this.state === 'converse') {
+        this.transmitted.push({ from: this.values.MYCALL, to: this.values.UNPROTO, cr: this.values.CR, text: line });
+        continue;
+      }
+      if (this.state === 'callsign') {
+        if (line) {
+          this.values.MYCALL = line;
+          this.state = 'prompt';
+          this.emit('\r\ncmd:');
+        }
+        continue;
+      }
+      this.command(line);
+    }
+  }
+
+  command(line) {
+    if (line) this.sent.push(line);
+    const echo = line ? `${line}\r\n` : '\r\n';
+    const reply = (body) => this.emit(echo + (body ? `${body}\r\n` : '') + 'cmd:');
+    const upper = line.toUpperCase();
+    const known = KNOWN_PARAMS[this.version];
+
+    if (!line) return reply('');
+    if (upper === 'RESTORE DEFAULT') {
+      if (this.active === 'NEWUSER') return reply('Command not available in NEWUSER mode');
+      this.values = { ...FACTORY, MYCALL: 'NOCALL' };
+      this.active = 'NEWUSER';
+      this.multi = {};
+      this.emit(echo);
+      this.state = 'autobaud';
+      return;
+    }
+    if (upper === 'RESET') {
+      this.active = this.values.INTFACE;
+      return this.emit(`${echo}\r\nKANTRONICS KPC3P VERSION ${this.version}\r\n(C) 1985-2005 KANTRONICS CO., INC.\r\ncmd:`);
+    }
+    if (upper === 'VERSION') {
+      return reply(this.version === '8.3' ? 'EH?' : `KPC3P-F7FC05160-${this.version}`);
+    }
+    if (upper === 'DISPLAY') {
+      const names = this.active === 'NEWUSER' ? ['ABAUD', 'INTFACE', 'MYCALL', 'XMITOK'] : [...known].sort();
+      const lines = names.map((n) => `${n.padEnd(9)}${this.values[n] ?? 'OFF'}`);
+      return reply(lines.join('\r\n'));
+    }
+    if (upper === 'CONVERSE' || upper === 'K') {
+      this.state = 'converse';
+      return this.emit(echo);
+    }
+    const m = /^(\S+)(?: (.*))?$/.exec(line);
+    const name = m[1].toUpperCase();
+    let value = m[2];
+    if (!known.has(name)) return reply('?EH');
+    if (this.active === 'NEWUSER' && ['XMITOK', 'UIDIGI'].includes(name)) {
+      return reply('Command not available in NEWUSER mode');
+    }
+    if (['LT', 'LTP', 'BLT'].includes(name) && !value) {
+      return reply([name, ...[1, 2, 3, 4].map((n) => `${n} ${this.multi[`${name} ${n}`] || ''}`.trimEnd())].join('\r\n'));
+    }
+    if (['LT', 'LTP', 'BLT'].includes(name) && value) {
+      const [, slot, rest] = /^([1-4])(?: (.*))?$/.exec(value) || [];
+      if (!slot) return reply('?bad');
+      this.multi[`${name} ${slot}`] = rest || '';
+      return reply('');
+    }
+    if (name === 'DAYTIME') {
+      if (value) this.clock = value;
+      return reply(value ? '' : 'DAYTIME 12/09/2026 10:00:00');
+    }
+    const old = this.values[name] ?? '';
+    if (value === undefined) return reply(`${name} ${old}`);
+    this.values[name] = value === '%' ? '' : value;
+    return reply(`${name} was ${old}`);
+  }
+}

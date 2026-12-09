@@ -1,0 +1,371 @@
+// Firmware data, DISPLAY parsing and the fill-in / wide settings.
+// A port of kpc3lib.py and kpc3-setup.py: keep the two in step.
+
+export const BAUDS = [9600, 1200, 19200, 4800, 2400, 300];
+export const KISS_EXIT = '\xc0\xff\xc0';
+// Parameters holding a password: never shown (the TNC echoes the old value too)
+export const SECRET = new Set(['RTEXT']);
+export const ERROR_MARKS = ['not available', 'Input ignored', 'out of range'];
+
+export function isSecret(line) {
+  const t = line.trim();
+  const i = t.indexOf(' ');
+  if (i < 0) return false;
+  const value = t.slice(i + 1).trim();
+  return SECRET.has(t.slice(0, i).toUpperCase()) && value !== '' && value !== '%';
+}
+
+/** A command or DISPLAY line as it may be shown, password hidden. */
+export function mask(line) {
+  return isSecret(line) ? `${line.trim().split(/\s+/)[0]} ********` : line;
+}
+
+// --- firmware ------------------------------------------------------------------
+
+const BANNER_RE = /KANTRONICS\s+(\S+)\s+VERSION\s+(\S+)/;
+const NAME_RE = /^([0-9A-Z]{2,8})( +|$)/;
+// Parameters whose value is free text: taken verbatim, never trimmed
+export const TEXT = new Set(['BTEXT', 'CTEXT', 'HTEXT', 'NTEXT', 'PTEXT', 'RTEXT', 'CWIDTEXT', 'GPSINIT', 'DAYSTR']);
+// Parameters shown as numbered sub-lines (1..4)
+export const MULTI = new Set(['BLT', 'GPSHEAD', 'LT', 'LTP']);
+
+// DISPLAY parameter names per firmware, from real dumps. Only used before a
+// TNC is connected; with a TNC attached its own DISPLAY is the reference.
+const PARAMS_83 = new Set(`
+  8BITCONV ABAUD AUTOLF AX25L2V2 AXDELAY AXHANG BEACON BKONDEL BLT BREAK BTEXT
+  BUDLIST CANLINE CANPAC CD CHECK CMDTIME CMSG COMMAND CONLIST CONMODE CONOK
+  CONPERM CPACTIME CR CRSUP CSTAMP CTEXT CTRL CWID CWIDTEXT DAMA DAMACHCK DAYSTR
+  DAYTIME DAYTWEAK DBLDISC DELETE DIGIPEAT DWAIT ECHO ESCAPE FILTER FLOW FRACK
+  FULLDUP GPSHEAD GPSINIT GPSPORT GPSTIME HBAUD HEADERLN HID HTEXT INTFACE
+  KNTIMER LCOK LEDS LFADD LFSUP LGETCHAR LLIST LT LTP LTRACK MALL MAXFRAME
+  MAXUSERS MBEACON MCOM MCON MHEADER MONITOR MRESP MRPT MSTAMP MXMIT MYALIAS
+  MYCALL MYDGPS MYDROP MYNODE MYPBBS MYREMOTE NDWILD NEWMODE NOMODE NTEXT
+  NUMNODES PACLEN PACTIME PASS PASSALL PBBS PBFORWRD PBHEADER PBHOLD PBKILLFW
+  PBLIST PBLO PBPERSON PBREVERS PERSIST PID PMODE PTEXT REDISPLA RELINK RETRY
+  RING RNRTIME RTEXT SCREENL SENDPAC SLOTTIME START STOP STREAMCA STREAMEV
+  STREAMSW SUPLIST SWP TELEMTRY TRACE TRFLOW TRIES TXDELAY TXFLOW UIDIGI UIDWAIT
+  UIFLOOD UITRACE UNPROTO USERS XFLOW XKCHKSUM XKPOLLED XMITLVL XMITOK XOFF XON
+`.trim().split(/\s+/));
+// 9.1 adds the K-Net node, extra PBBS options, telemetry ranges and UIDUPE
+const PARAMS_91 = new Set([...PARAMS_83, 'NETALIAS', 'NETBUFFS', 'NETCALL', 'NETCIRCS', 'NETDESTS',
+  'NETLINKS', 'NETROUTE', 'NETUSERS', 'PBMAIL', 'PBSIZE', 'PBUSERS', 'RANGE', 'UIDUPE']);
+// 9.0N has all of 9.1 plus UISSID
+const PARAMS_90 = new Set([...PARAMS_91, 'UISSID']);
+export const KNOWN_PARAMS = { '8.3': PARAMS_83, '9.0N': PARAMS_90, '9.1': PARAMS_91 };
+
+// 9.1 prints "KPC3PMX" or "KPC3P" seemingly at random from one reset to the next
+const MODEL_ALIASES = { KPC3PMX: 'KPC3P' };
+
+export function parseBanner(banner) {
+  const m = BANNER_RE.exec(banner || '');
+  if (!m) return [null, null];
+  return [MODEL_ALIASES[m[1]] || m[1], m[2]];
+}
+
+/** Version from the VERSION answer (9.x only), e.g. KPC3P-F7FC05160-9.1. */
+export function parseVersion(answer) {
+  const m = /-(\d+\.\d+[A-Z]*)\s*$/.exec(answer || '');
+  return m ? m[1] : null;
+}
+
+export const DEFAULT_TOCALL = 'APN391'; // when the version is unknown: the latest firmware
+
+/** APRS tocall of a firmware: APN3 plus the version digits (9.0N -> APN390). */
+export function tocall(version) {
+  const m = /^(\d)\.(\d)/.exec(version || '');
+  return m ? `APN3${m[1]}${m[2]}` : DEFAULT_TOCALL;
+}
+
+export function displayParams(display) {
+  const names = new Set();
+  for (const line of display.split(/\r?\n/)) {
+    const m = NAME_RE.exec(line);
+    if (m) names.add(m[1]);
+  }
+  return names;
+}
+
+/** What a firmware understands. params null = unknown, nothing is filtered. */
+export class Firmware {
+  constructor(model, version, params) {
+    Object.assign(this, { model, version, params });
+  }
+
+  static offline(version, model = 'KPC3P') {
+    return new Firmware(model, version, KNOWN_PARAMS[version] || null);
+  }
+
+  toString() {
+    return `${this.model} ${this.version}`;
+  }
+
+  get tocall() {
+    return tocall(this.version);
+  }
+
+  supports(command) {
+    return this.params === null || this.params.has(command.trim().split(/\s+/)[0].toUpperCase());
+  }
+
+  /** [supported, unsupported] commands */
+  split(cmds) {
+    return [cmds.filter((c) => this.supports(c)), cmds.filter((c) => !this.supports(c))];
+  }
+}
+
+/** DISPLAY output to [meta, {key: raw value}]; sub-lines get keys like 'LT 1'. */
+export function parse(text) {
+  const meta = {};
+  const settings = {};
+  let current = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith('# ')) {
+      const [key, ...rest] = line.slice(2).split(' ');
+      meta[key] = rest.join(' ');
+      continue;
+    }
+    if (!line.trim()) continue;
+    let m = /^([1-4])(?: (.*))?$/.exec(line);
+    if (MULTI.has(current) && m) {
+      settings[`${current} ${m[1]}`] = m[2] || '';
+      continue;
+    }
+    m = /^(BLT|GPSHEAD|LTP|LT) ([1-4])(?: (.*))?$/.exec(line);
+    if (m) {
+      current = null;
+      settings[`${m[1]} ${m[2]}`] = m[3] || '';
+      continue;
+    }
+    m = NAME_RE.exec(line);
+    if (!m) continue; // e.g. "cmd:" or monitored packets
+    const name = (current = m[1]);
+    if (MULTI.has(name) || name === 'DAYTIME') continue;
+    // DISPLAY pads names to 9 columns; keep text values verbatim after that
+    const end = m[0].length;
+    settings[name] = end === 9 ? line.slice(9) : line.slice(end);
+  }
+  return [meta, settings];
+}
+
+export const norm = (raw) => raw.trim().replace(/\s+/g, ' ');
+
+// --- APRS ------------------------------------------------------------------------
+
+function degMin(value, degDigits) {
+  // Round to 1/100 minute first, so 59.999' becomes the next degree, not 60.00'
+  const hundredths = Math.round(Math.abs(value) * 6000);
+  const deg = Math.floor(hundredths / 6000);
+  const min = (hundredths - deg * 6000) / 100;
+  return String(deg).padStart(degDigits, '0') + min.toFixed(2).padStart(5, '0');
+}
+
+export function aprsLat(lat) {
+  if (!(lat >= -90 && lat <= 90)) throw new ConfigError('latitude must be -90 to 90');
+  return degMin(lat, 2) + (lat >= 0 ? 'N' : 'S');
+}
+
+export function aprsLon(lon) {
+  if (!(lon >= -180 && lon <= 180)) throw new ConfigError('longitude must be -180 to 180');
+  return degMin(lon, 3) + (lon >= 0 ? 'E' : 'W');
+}
+
+// --- configuration -------------------------------------------------------------
+
+export class ConfigError extends Error {}
+
+const CALL_RE = /^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$/;
+const PRINTABLE_RE = /^[\x20-\x7e]*$/;
+
+export function checkCall(value, what = 'callsign') {
+  const call = String(value ?? '').trim().toUpperCase();
+  if (!CALL_RE.test(call)) throw new ConfigError(`invalid ${what}: ${call || '(empty)'}`);
+  return call;
+}
+
+function intIn(value, lo, hi, what) {
+  const n = Number(value);
+  if (String(value).trim() === '' || !Number.isInteger(n) || n < lo || n > hi) {
+    throw new ConfigError(`${what} must be a whole number from ${lo} to ${hi}`);
+  }
+  return n;
+}
+
+const list = (value) => (Array.isArray(value) ? value : String(value ?? '').split(','))
+  .map((s) => s.trim()).filter(Boolean);
+
+export const MODES = {
+  fillin: { name: 'Fill-in digipeater', comment: 'WIDE1-1 Fill-in Digi' },
+  wide: { name: 'Wide-area digipeater', comment: 'Wide-area Digi' },
+};
+
+export const DEFAULTS = {
+  mode: 'fillin',
+  call: '',
+  cd: 'software',
+  txdelay: '',
+  dwaitMs: 0,
+  uidupe: 30,
+  alias: '',
+  traps: 'WIDE3-3,WIDE3-2',
+  beacon: false,
+  lat: '',
+  lon: '',
+  symbol: '/#',
+  comment: '',
+  path: 'WIDE2-1',
+  interval: 30,
+};
+
+/**
+ * Check the form values. Returns { cfg, errors }: cfg holds the cleaned values
+ * (only trustworthy when errors is empty), errors maps field names to messages.
+ */
+export function validate(input) {
+  const o = { ...DEFAULTS, ...input };
+  const cfg = { mode: o.mode in MODES ? o.mode : 'fillin', beacon: Boolean(o.beacon) };
+  const errors = {};
+  const field = (name, fn) => {
+    try {
+      cfg[name] = fn();
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      errors[name] = e.message;
+    }
+  };
+
+  field('call', () => checkCall(o.call));
+  field('cd', () => {
+    const cd = String(o.cd).toLowerCase();
+    if (!['software', 'internal', 'external'].includes(cd)) throw new ConfigError('unknown carrier detect');
+    return cd;
+  });
+  field('txdelay', () => (String(o.txdelay).trim() === '' ? null : intIn(o.txdelay, 0, 120, 'TXDELAY')));
+  field('dwait', () => Math.round(intIn(o.dwaitMs, 0, 2550, 'DWAIT (ms)') / 10));
+  field('uidupe', () => intIn(o.uidupe, 0, 255, 'UIDUPE (seconds)'));
+
+  if (cfg.mode === 'wide') {
+    field('alias', () => (String(o.alias).trim() ? checkCall(o.alias, 'alias') : null));
+    field('traps', () => {
+      const traps = list(o.traps).map((t) => checkCall(t, 'trap path'));
+      if (traps.length > 3) throw new ConfigError('at most 3 trap paths (UIDIGI takes 4 calls, one is WIDE1-1)');
+      if (traps.includes('WIDE1-1')) throw new ConfigError('WIDE1-1 is always answered, do not list it as a trap');
+      return traps;
+    });
+  }
+
+  if (cfg.beacon) {
+    field('lat', () => {
+      if (String(o.lat).trim() === '') throw new ConfigError('latitude is needed for the beacon');
+      aprsLat(Number(o.lat));
+      return Number(o.lat);
+    });
+    field('lon', () => {
+      if (String(o.lon).trim() === '') throw new ConfigError('longitude is needed for the beacon');
+      aprsLon(Number(o.lon));
+      return Number(o.lon);
+    });
+    field('symbol', () => {
+      const s = String(o.symbol);
+      if (s.length !== 2 || !PRINTABLE_RE.test(s)) {
+        throw new ConfigError('symbol must be 2 characters (table + code), e.g. /# or 1#');
+      }
+      return s;
+    });
+    field('comment', () => {
+      const c = String(o.comment ?? '') || MODES[cfg.mode].comment;
+      if (!PRINTABLE_RE.test(c)) throw new ConfigError('comment must be plain printable ASCII');
+      return c;
+    });
+    field('path', () => {
+      const hops = list(o.path).map((p) => checkCall(p, 'path hop'));
+      if (hops.length > 8) throw new ConfigError('at most 8 hops');
+      return hops.join(',');
+    });
+    field('interval', () => intIn(o.interval, 1, 30, 'beacon interval (minutes)'));
+    if (!errors.lat && !errors.lon && !errors.symbol && !errors.comment) {
+      const len = beaconText(cfg).length;
+      if (len > 128) errors.comment = `beacon text too long (${len} > 128 characters), shorten the comment`;
+    }
+  }
+  return { cfg, errors };
+}
+
+// --- commands (mirrors kpc3-setup.py) ---------------------------------------------
+
+export function baseSettings(cfg) {
+  return [`MYCALL ${cfg.call}`, 'INTFACE TERMINAL'];
+}
+
+function commonSettings(cfg) {
+  // Software DCD detects packets in the audio, not just squelch/noise
+  const cmds = [`CD ${cfg.cd.toUpperCase()}`];
+  if (cfg.txdelay !== null && cfg.txdelay !== undefined) cmds.push(`TXDELAY ${cfg.txdelay}`);
+  return cmds;
+}
+
+function fillinSettings(cfg) {
+  // Only answer WIDE1-1, no plain digipeating, no ID packets
+  return [
+    'UIDIGI ON WIDE1-1',
+    `DWAIT ${cfg.dwait}`, // with UIDWAIT ON, repeats wait DWAIT x 10 ms
+    'UIDWAIT ON',
+    'DIGIPEAT OFF',
+    'HID OFF',
+    'BEACON EVERY 0',
+    'MONITOR ON',
+    'MRPT ON',
+    'PBBS 0', // factory default enables a PBBS
+    `UIDUPE ${cfg.uidupe}`,
+  ];
+}
+
+function wideSettings(cfg) {
+  // High site, New-N paradigm: WIDE1-1 plus trap paths via UIDIGI, WIDEn-N via UITRACE
+  return [
+    `UIDIGI ON ${['WIDE1-1', ...cfg.traps].join(',')}`,
+    'UITRACE WIDE,30',
+    'UIFLOOD %',
+    `DWAIT ${cfg.dwait}`,
+    'UIDWAIT OFF',
+    'DIGIPEAT ON',
+    `MYALIAS ${cfg.alias || '%'}`,
+    'HID OFF',
+    'BEACON EVERY 0',
+    'MONITOR ON',
+    'MRPT ON',
+    'PBBS 0',
+    `UIDUPE ${cfg.uidupe}`,
+  ];
+}
+
+export function beaconText(cfg) {
+  const [table, code] = cfg.symbol;
+  return `!${aprsLat(cfg.lat)}${table}${aprsLon(cfg.lon)}${code}${cfg.comment}`;
+}
+
+/** LT/LTP/BLT location beacon: unlike BTEXT, LTP sets the APRS destination and path. */
+export function beaconSettings(cfg, toCall) {
+  return [
+    'BEACON EVERY 0',
+    'BTEXT %',
+    `LT 1 ${beaconText(cfg)}`,
+    `LTP 1 ${toCall}` + (cfg.path ? ` VIA ${cfg.path}` : ''),
+    `BLT 1 EVERY 00:${String(cfg.interval).padStart(2, '0')}:00`,
+  ];
+}
+
+export function modeSettings(cfg, toCall) {
+  let cmds = cfg.mode === 'wide' ? wideSettings(cfg) : fillinSettings(cfg);
+  if (cfg.beacon) cmds = cmds.filter((c) => !c.startsWith('BEACON')).concat(beaconSettings(cfg, toCall));
+  return commonSettings(cfg).concat(cmds);
+}
+
+/** The whole factory-reset setup as the TNC will see it, for the preview. */
+export function plan(cfg, fw) {
+  const [keep, skipped] = fw.split(modeSettings(cfg, fw.tocall));
+  return {
+    steps: ['RESTORE DEFAULT', ...baseSettings(cfg), 'RESET', 'XMITOK OFF', 'DAYTIME (from this computer)',
+      ...keep, 'XMITOK ON'],
+    skipped,
+  };
+}

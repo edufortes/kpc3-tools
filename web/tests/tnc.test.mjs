@@ -1,0 +1,78 @@
+// Runs the serial protocol code against the simulated TNC in fake-tnc.mjs.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { validate } from '../js/kpc3.js';
+import { SerialLine, TNC, backup, beaconOnly, setup, transmitBeacon } from '../js/tnc.js';
+import { FakeTNC } from './fake-tnc.mjs';
+
+function connect(fake) {
+  const line = new SerialLine(fake);
+  const log = [];
+  return { line, log, tnc: new TNC(line, (m) => log.push(m)) };
+}
+
+test('finds a TNC at another baud and reads a command', async () => {
+  const fake = new FakeTNC({ baud: 4800 });
+  const { line, tnc } = connect(fake);
+  assert.equal(await tnc.find(9600), 4800);
+  assert.equal(await tnc.cmd('MYCALL'), 'MYCALL N0CALL-10');
+  await assert.rejects(tnc.cmd('BOGUS'), /rejected/);
+  await line.close();
+});
+
+test('leaves KISS mode', async () => {
+  const fake = new FakeTNC({ state: 'kiss' });
+  const { line, tnc } = connect(fake);
+  await tnc.find(9600);
+  assert.equal(fake.state, 'prompt');
+  await line.close();
+});
+
+test('detect reads version and MYCALL', async () => {
+  const { line, tnc } = connect(new FakeTNC({ version: '9.0N' }));
+  await tnc.find(9600);
+  const { fw, mycall } = await tnc.detect();
+  assert.equal(fw.version, '9.0N');
+  assert.equal(fw.tocall, 'APN390');
+  assert.equal(mycall, 'N0CALL-10');
+  assert.ok(fw.params.has('UISSID'));
+  await line.close();
+});
+
+test('full fill-in setup from NEWUSER mode on 8.3', { timeout: 60000 }, async () => {
+  const fake = new FakeTNC({ version: '8.3', intface: 'NEWUSER' });
+  const { line, tnc, log } = connect(fake);
+  const { cfg, errors } = validate({ call: 'LU0ABC-10', beacon: true, lat: -41.13, lon: -71.31 });
+  assert.deepEqual(errors, {});
+  await setup(tnc, cfg, 9600);
+  assert.equal(fake.values.MYCALL, 'LU0ABC-10');
+  assert.equal(fake.values.UIDIGI, 'ON WIDE1-1');
+  assert.equal(fake.values.XMITOK, 'ON');
+  assert.equal(fake.multi['LTP 1'], 'APN383 VIA WIDE2-1');
+  assert.ok(!fake.sent.includes('UIDUPE 30'), 'UIDUPE is not sent to 8.3');
+  assert.ok(log.some((l) => l.includes('refused in NEWUSER')));
+  assert.ok(log.some((l) => l.startsWith('skip  UIDUPE 30')));
+  assert.match(fake.clock, /^\d{12}$/);
+  await line.close();
+});
+
+test('beacon only, transmit beacon now, backup', async () => {
+  const fake = new FakeTNC();
+  const { line, tnc } = connect(fake);
+  const { cfg } = validate({ mode: 'wide', call: 'N0CALL-10', beacon: true, lat: 1, lon: 2, interval: 15 });
+  await beaconOnly(tnc, cfg, 9600);
+  assert.equal(fake.multi['BLT 1'], 'EVERY 00:15:00');
+  assert.ok(!fake.sent.includes('RESTORE DEFAULT'));
+  await transmitBeacon(tnc, 9600);
+  assert.deepEqual(fake.transmitted, [{
+    from: 'N0CALL-10', to: 'APN391 VIA WIDE2-1', cr: 'OFF', text: '!0100.00N/00200.00E#Wide-area Digi',
+  }]);
+  assert.equal(fake.values.UNPROTO, 'CQ');
+  assert.equal(fake.values.CR, 'ON');
+  const { filename, text } = await backup(tnc, 9600);
+  assert.match(filename, /^kantronics-KPC3P-9\.1-\d{4}-\d{2}-\d{2}\.txt$/);
+  assert.match(text, /^# MODEL KPC3P\n# VERSION 9\.1\n# DATE /);
+  assert.match(text, /\nMYCALL   N0CALL-10\n/);
+  await line.close();
+});

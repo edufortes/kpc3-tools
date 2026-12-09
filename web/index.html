@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KPC-3 Plus web setup</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ctext y=%2213%22 font-size=%2213%22%3E%F0%9F%93%A1%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>KPC-3 Plus web setup</h1>
+    <p>Configure a Kantronics KPC-3 Plus as an APRS digipeater, straight from the browser.</p>
+  </div>
+  <div class="conn">
+    <label>Baud
+      <select id="baud">
+        <option>9600</option><option>19200</option><option>4800</option><option>2400</option><option>1200</option><option>300</option>
+      </select>
+    </label>
+    <button id="connect" class="primary">Connect TNC</button>
+    <button id="disconnect" hidden>Disconnect</button>
+    <div id="status" class="status">Not connected</div>
+  </div>
+</header>
+
+<div id="unsupported" class="banner warn" hidden>
+  This browser has no Web Serial. Use Chrome, Edge or Opera on a desktop computer. You can still fill in the
+  form and see the commands it would send.
+</div>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="setup" aria-selected="true">Digipeater setup</button>
+  <button role="tab" data-tab="terminal">Terminal and monitor</button>
+  <button role="tab" data-tab="tools">Backup, clock and beacon</button>
+</nav>
+
+<main>
+  <!-- ============ SETUP ============ -->
+  <section id="tab-setup" class="tab">
+    <ol class="steps">
+      <li><button data-step="1" class="on">1 · Type</button></li>
+      <li><button data-step="2">2 · Station</button></li>
+      <li><button data-step="3">3 · Beacon</button></li>
+      <li><button data-step="4">4 · Review and apply</button></li>
+    </ol>
+
+    <div class="setup-grid">
+      <form id="form" autocomplete="off" novalidate>
+        <div class="step" data-step="1">
+          <h2>What kind of digipeater?</h2>
+          <div class="cards">
+            <label class="card">
+              <input type="radio" name="mode" value="fillin" checked>
+              <strong>Fill-in (WIDE1-1)</strong>
+              <span>A home or low-level digi that fills holes in coverage. Answers only <code>WIDE1-1</code>,
+                waits <code>DWAIT</code> before repeating so the high sites go first, no plain digipeating.</span>
+            </label>
+            <label class="card">
+              <input type="radio" name="mode" value="wide">
+              <strong>Wide coverage (high site)</strong>
+              <span>Mountaintop or tower. Answers <code>WIDE1-1</code> and <code>WIDEn-N</code> with callsign
+                tracing, repeats at once, and traps long paths such as <code>WIDE3-3</code> to one hop.</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="step" data-step="2" hidden>
+          <h2>Station</h2>
+          <div class="fields">
+            <label>Callsign (MYCALL)
+              <input name="call" placeholder="N0CALL-10" maxlength="9" class="upper">
+              <small>The digi's callsign with SSID, often -10 for a fill-in, -1 or none for a high site.</small>
+            </label>
+            <label data-mode="wide">Alias (MYALIAS)
+              <input name="alias" placeholder="e.g. CITY, empty for none" maxlength="9" class="upper">
+              <small>A second name stations can route through, e.g. a place name.</small>
+            </label>
+            <label data-mode="wide">Trap paths
+              <input name="traps" placeholder="WIDE3-3,WIDE3-2" class="upper">
+              <small>Up to 3, comma separated. Repeated once and marked used, so they cannot flood the area.</small>
+            </label>
+            <label>DWAIT (ms)
+              <input name="dwaitMs" type="number" min="0" max="2550" step="10">
+              <small><span data-mode="fillin">A fill-in can wait a little (e.g. 100-300 ms) to let high sites answer first.</span>
+                <span data-mode="wide">0 for a high site.</span></small>
+            </label>
+            <label>Duplicate window, UIDUPE (s)
+              <input name="uidupe" type="number" min="0" max="255">
+              <small>Firmware 9.x only. Drops repeats of the same packet within this time. 0 is off.</small>
+            </label>
+            <label>Carrier detect (CD)
+              <select name="cd">
+                <option value="software">Software (decodes the audio, recommended)</option>
+                <option value="internal">Internal (squelch on the data audio)</option>
+                <option value="external">External (radio's squelch line)</option>
+              </select>
+            </label>
+            <label>TXDELAY (10 ms units)
+              <input name="txdelay" type="number" min="0" max="120" placeholder="firmware default (30)">
+              <small>Time between PTT and data. Leave empty for the firmware default.</small>
+            </label>
+          </div>
+        </div>
+
+        <div class="step" data-step="3" hidden>
+          <h2>Position beacon</h2>
+          <label class="check"><input type="checkbox" name="beacon"> Send an APRS position beacon</label>
+          <div id="beacon-fields" class="fields">
+            <div class="map-wrap">
+              <div id="map" aria-label="Map: click to set the digipeater position"></div>
+              <div class="map-tools">
+                <button type="button" id="locate">Use my location</button>
+                <small>Click the map to set the position.</small>
+              </div>
+            </div>
+            <label>Latitude
+              <input name="lat" type="number" step="0.00001" placeholder="-41.13350">
+              <small>Decimal degrees, south negative.</small>
+            </label>
+            <label>Longitude
+              <input name="lon" type="number" step="0.00001" placeholder="-71.31030">
+              <small>Decimal degrees, west negative.</small>
+            </label>
+            <label>Symbol
+              <select name="symbolPreset">
+                <option value="/#">/# Digipeater (green star)</option>
+                <option value="1#">1# Digipeater with overlay 1 (WIDE1-1 fill-in)</option>
+                <option value="S#">S# Digipeater with overlay S</option>
+                <option value="custom">Other…</option>
+              </select>
+            </label>
+            <label data-symbol-custom hidden>Table and code
+              <input name="symbolCustom" maxlength="2" placeholder="/#">
+            </label>
+            <label class="wide">Comment
+              <input name="comment" maxlength="100">
+              <small id="comment-help"></small>
+            </label>
+            <label>Path
+              <input name="path" class="upper" placeholder="WIDE2-1, empty for direct">
+            </label>
+            <label>Interval (minutes)
+              <input name="interval" type="number" min="1" max="30">
+              <small>1 to 30. 30 is plenty for a fixed station; 10 or more on a busy channel.</small>
+            </label>
+            <div class="wide">
+              <span class="label">Beacon as transmitted</span>
+              <pre id="beacon-preview" class="mono small"></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="step" data-step="4" hidden>
+          <h2>Review and apply</h2>
+          <ul id="summary" class="summary"></ul>
+          <fieldset class="action">
+            <legend>What to do</legend>
+            <label class="check"><input type="radio" name="action" value="full" checked>
+              <span><strong>Full setup.</strong> Factory reset (<code>RESTORE DEFAULT</code>) and configure from
+                scratch. Wipes the current configuration and PBBS messages.</span></label>
+            <label class="check" id="action-beacon"><input type="radio" name="action" value="beacon">
+              <span><strong>Update the beacon only.</strong> No reset, everything else stays as it is.</span></label>
+          </fieldset>
+          <div id="backup-gate" class="gate">
+            <button type="button" id="gate-backup">Download a backup first</button>
+            <label class="check"><input type="checkbox" id="gate-ok">
+              <span>I have a backup, or I do not need one. Erase the TNC configuration.</span></label>
+          </div>
+          <button type="button" id="apply" class="primary big">Apply to TNC</button>
+          <div id="errors" class="banner warn" hidden></div>
+        </div>
+
+        <div class="nav-buttons">
+          <button type="button" id="prev">Back</button>
+          <button type="button" id="next" class="primary">Next</button>
+        </div>
+      </form>
+
+      <aside class="preview">
+        <div class="preview-head">
+          <h3>Commands</h3>
+          <span id="fw-label" class="pill">firmware not detected</span>
+        </div>
+        <pre id="preview" class="mono"></pre>
+        <p class="small muted" id="skipped"></p>
+        <button type="button" id="copy" class="small-btn">Copy</button>
+      </aside>
+    </div>
+
+    <div id="setup-log-wrap" hidden>
+      <h3>Progress</h3>
+      <pre id="setup-log" class="mono log"></pre>
+    </div>
+  </section>
+
+  <!-- ============ TERMINAL ============ -->
+  <section id="tab-terminal" class="tab" hidden>
+    <div class="term-grid">
+      <div>
+        <pre id="term" class="mono term" tabindex="0" aria-live="off"></pre>
+        <form id="term-form" class="term-input">
+          <input id="term-line" placeholder="Command, e.g. MHEARD, DISPLAY, LT" autocomplete="off" spellcheck="false">
+          <button class="primary">Send</button>
+        </form>
+        <div class="term-tools">
+          <button type="button" data-send="\x03">Ctrl-C</button>
+          <button type="button" data-send="\xc0\xff\xc0">Exit KISS</button>
+          <button type="button" data-send="MHEARD\r">MHEARD</button>
+          <button type="button" data-send="MONITOR ON\r">MONITOR ON</button>
+          <label class="check"><input type="checkbox" id="term-scroll" checked> Follow</label>
+          <button type="button" id="term-clear">Clear</button>
+        </div>
+        <p class="small muted">With <code>MONITOR ON</code> the TNC prints every packet it hears at the
+          <code>cmd:</code> prompt. Packets show up here and in the list of heard stations.</p>
+      </div>
+      <aside>
+        <h3>Heard stations</h3>
+        <table class="heard">
+          <thead><tr><th>Station</th><th>Pkts</th><th>Last</th><th>Path</th></tr></thead>
+          <tbody id="heard"></tbody>
+        </table>
+        <p class="small muted">A path with <code>*</code> was digipeated, without it the station was heard direct.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ TOOLS ============ -->
+  <section id="tab-tools" class="tab" hidden>
+    <div class="tools">
+      <div class="tool">
+        <h3>Transmit beacon now</h3>
+        <p>Sends the beacon stored on the TNC (<code>LT 1</code> to <code>LTP 1</code>) once, right now, to
+          check that it reaches the network. Nothing in the configuration changes.</p>
+        <button type="button" id="tx-beacon" class="primary">Transmit beacon now</button>
+      </div>
+      <div class="tool">
+        <h3>Backup</h3>
+        <p>Saves the full configuration (<code>DISPLAY</code>) as a text file, the same format as
+          <code>kpc3-backup.py</code>. It includes the remote password (<code>RTEXT</code>) if one is set: keep it private.</p>
+        <button type="button" id="do-backup">Download backup</button>
+      </div>
+      <div class="tool">
+        <h3>Clock</h3>
+        <p>The TNC has no time zone and keeps the time it is given. Make sure this computer's clock is right.</p>
+        <label class="check"><input type="checkbox" id="clock-utc"> Use UTC</label>
+        <div class="row">
+          <button type="button" id="clock-read">Read clock</button>
+          <button type="button" id="clock-set">Set from this computer</button>
+        </div>
+        <pre id="clock-out" class="mono small"></pre>
+      </div>
+      <div class="tool wide">
+        <h3>Current configuration</h3>
+        <button type="button" id="show">Read configuration</button>
+        <pre id="show-out" class="mono log"></pre>
+      </div>
+    </div>
+    <pre id="tools-log" class="mono log"></pre>
+  </section>
+</main>
+
+<footer>
+  Part of <a href="https://github.com/edufortes/kpc3-tools">kpc3-tools</a>. Works in Chrome, Edge and Opera on desktop
+  (Web Serial). Nothing leaves your computer except map tiles.
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

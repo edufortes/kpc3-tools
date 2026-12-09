@@ -10,6 +10,9 @@ Command-line tools to factory-reset, configure, back up, restore and set the clo
 - `kpc3-clock.py`: show the TNC clock or set it from the host clock (NTP).
 - `kpc3lib.py`: shared serial and firmware-detection code used by the three tools; keep
   it in the same folder.
+- `web/`: a browser version (Chrome or Edge, Web Serial) with a setup wizard for the
+  fill-in and wide digipeaters, a "transmit beacon now" test, a terminal with a
+  live monitor, backup and clock. See [web/README.md](web/README.md).
 
 > **Warning:** every setup mode of `kpc3-setup.py` and every `kpc3-backup.py restore` starts
 > with `RESTORE DEFAULT`, which wipes the TNC's current configuration (and PBBS

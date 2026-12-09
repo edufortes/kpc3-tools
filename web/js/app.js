@@ -1,0 +1,549 @@
+// The page: wizard, connection, terminal/monitor and tools.
+
+import {
+  DEFAULTS, Firmware, MODES, beaconSettings, beaconText, mask, plan, validate,
+} from './kpc3.js';
+import {
+  SerialLine, TNC, TNCError, backup, beaconOnly, readClock, sendClock, setup, transmitBeacon,
+} from './tnc.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const form = $('#form');
+const STORE = 'kpc3-web:v1';
+
+const state = {
+  port: null,
+  line: null,
+  tnc: null,
+  fw: null, // Firmware once detected
+  busy: false,
+  step: 1,
+  touched: new Set(),
+  backedUp: false,
+  logEl: null,
+};
+
+// --- form values ---------------------------------------------------------------
+
+const FIELDS = ['call', 'alias', 'traps', 'dwaitMs', 'uidupe', 'cd', 'txdelay', 'lat', 'lon', 'comment', 'path',
+  'interval'];
+const STEP_FIELDS = {
+  2: ['call', 'alias', 'traps', 'dwait', 'uidupe', 'cd', 'txdelay'],
+  3: ['lat', 'lon', 'symbol', 'comment', 'path', 'interval'],
+};
+// validate() reports dwait under its own name; the input is dwaitMs
+const INPUT_OF = { dwait: 'dwaitMs', symbol: 'symbolCustom' };
+
+function readForm() {
+  const v = { mode: form.mode.value, beacon: form.beacon.checked };
+  for (const f of FIELDS) v[f] = form[f].value;
+  const preset = form.symbolPreset.value;
+  v.symbol = preset === 'custom' ? form.symbolCustom.value : preset;
+  v.symbolPreset = preset;
+  v.symbolCustom = form.symbolCustom.value;
+  v.action = form.action.value;
+  return v;
+}
+
+function writeForm(v) {
+  form.mode.value = v.mode;
+  form.beacon.checked = Boolean(v.beacon);
+  for (const f of FIELDS) form[f].value = v[f] ?? '';
+  form.symbolPreset.value = v.symbolPreset || (['/#', '1#', 'S#'].includes(v.symbol) ? v.symbol : 'custom');
+  form.symbolCustom.value = v.symbolCustom || v.symbol || '';
+}
+
+function load() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(STORE)) || {};
+  } catch { /* first visit */ }
+  writeForm({ ...DEFAULTS, ...saved });
+}
+
+function save() {
+  const { action, ...v } = readForm();
+  localStorage.setItem(STORE, JSON.stringify(v));
+}
+
+// --- rendering --------------------------------------------------------------------
+
+const firmware = () => state.fw || new Firmware('?', '?', null);
+
+function render() {
+  const v = readForm();
+  const { cfg, errors } = validate(v);
+  const mode = v.mode;
+
+  $$('[data-mode]').forEach((el) => { el.hidden = el.dataset.mode !== mode; });
+  $('[data-symbol-custom]').hidden = v.symbolPreset !== 'custom';
+  $('#beacon-fields').hidden = !v.beacon;
+  form.comment.placeholder = MODES[mode].comment;
+  $('#comment-help').textContent = `Empty means "${MODES[mode].comment}".`;
+
+  // Field errors: only for fields the user has been through
+  $$('.field-error', form).forEach((el) => el.remove());
+  $$('[aria-invalid]', form).forEach((el) => el.removeAttribute('aria-invalid'));
+  for (const [name, msg] of Object.entries(errors)) {
+    if (!state.touched.has(name)) continue;
+    const input = form[INPUT_OF[name] || name] || form[name];
+    if (!input || input.closest('[hidden]')) continue;
+    input.setAttribute('aria-invalid', 'true');
+    const small = document.createElement('small');
+    small.className = 'field-error';
+    small.textContent = msg;
+    input.insertAdjacentElement('afterend', small);
+  }
+
+  // Beacon text
+  let beacon = '';
+  if (v.beacon && !errors.lat && !errors.lon && !errors.symbol && !errors.comment) {
+    const text = beaconText(cfg);
+    beacon = `${cfg.call || 'N0CALL'}>${firmware().tocall}${cfg.path ? `,${cfg.path}` : ''}:${text}\n`
+      + `${text.length} of 128 characters`;
+  }
+  $('#beacon-preview').textContent = beacon;
+
+  // Command preview
+  const fw = firmware();
+  const label = $('#fw-label');
+  label.textContent = state.fw ? `${fw} · ${fw.tocall}` : 'firmware not detected';
+  label.classList.toggle('ok', Boolean(state.fw));
+  const beaconOnlyAction = v.action === 'beacon';
+  $('#action-beacon').hidden = !v.beacon;
+  if (!v.beacon && beaconOnlyAction) form.action.value = 'full';
+
+  const errs = Object.values(errors);
+  if (errs.length) {
+    $('#preview').textContent = `Fix first:\n- ${errs.join('\n- ')}`;
+    $('#skipped').textContent = '';
+  } else if (form.action.value === 'beacon') {
+    $('#preview').textContent = beaconSettings(cfg, fw.tocall).join('\n');
+    $('#skipped').textContent = 'No reset: only the beacon changes.';
+  } else {
+    const p = plan(cfg, fw);
+    $('#preview').textContent = p.steps.map(mask).join('\n');
+    $('#skipped').textContent = p.skipped.length
+      ? `Not in firmware ${fw.version}, skipped: ${p.skipped.join(', ')}`
+      : (state.fw ? '' : 'Connect the TNC to check the commands against its firmware.');
+  }
+
+  // Summary and gate
+  $('#summary').innerHTML = '';
+  const items = [
+    `${MODES[mode].name} as ${cfg.call || '(no callsign)'}`,
+    mode === 'wide' ? `Answers WIDE1-1${cfg.traps?.length ? `, traps ${cfg.traps.join(', ')}` : ''}, WIDEn-N traced`
+      + (cfg.alias ? `, alias ${cfg.alias}` : '') : 'Answers WIDE1-1 only',
+    `DWAIT ${v.dwaitMs || 0} ms, UIDUPE ${v.uidupe} s, CD ${String(v.cd).toUpperCase()}`,
+    v.beacon ? `Beacon every ${v.interval} min via ${cfg.path || 'direct'}` : 'No beacon',
+  ];
+  for (const text of items) {
+    const li = document.createElement('li');
+    li.textContent = text;
+    $('#summary').append(li);
+  }
+  $('#backup-gate').hidden = form.action.value !== 'full';
+  $('#gate-ok').checked ||= state.backedUp;
+  $('#errors').hidden = !errs.length || state.step !== 4;
+  $('#errors').textContent = errs.join(' · ');
+  updateButtons(errs.length > 0);
+  save();
+  return { cfg, errors };
+}
+
+function updateButtons(hasErrors = Object.keys(validate(readForm()).errors).length > 0) {
+  const connected = Boolean(state.tnc);
+  const full = form.action.value === 'full';
+  $('#apply').disabled = state.busy || !connected || hasErrors || (full && !$('#gate-ok').checked);
+  $('#apply').textContent = connected ? 'Apply to TNC' : 'Connect the TNC to apply';
+  for (const id of ['tx-beacon', 'do-backup', 'clock-read', 'clock-set', 'show', 'gate-backup']) {
+    $(`#${id}`).disabled = state.busy || !connected;
+  }
+  $('#term-line').disabled = !connected || state.busy;
+  $$('[data-send]').forEach((b) => { b.disabled = !connected || state.busy; });
+  $('#connect').disabled = state.busy || !('serial' in navigator);
+  $('#prev').disabled = state.step === 1;
+  $('#next').hidden = state.step === 4;
+}
+
+// --- wizard -----------------------------------------------------------------------
+
+function showStep(n) {
+  state.step = n;
+  $$('.step').forEach((el) => { el.hidden = Number(el.dataset.step) !== n; });
+  $$('.steps button').forEach((b) => {
+    const s = Number(b.dataset.step);
+    b.classList.toggle('on', s === n);
+    b.classList.toggle('done', s < n);
+  });
+  if (n === 3) initMap();
+  render();
+}
+
+function touchStep(n) {
+  for (const f of STEP_FIELDS[n] || []) state.touched.add(f);
+}
+
+$('#next').addEventListener('click', () => {
+  touchStep(state.step);
+  const { errors } = render();
+  const blocking = (STEP_FIELDS[state.step] || []).filter((f) => errors[f]);
+  if (blocking.length) return;
+  showStep(Math.min(4, state.step + 1));
+});
+$('#prev').addEventListener('click', () => showStep(Math.max(1, state.step - 1)));
+$$('.steps button').forEach((b) => b.addEventListener('click', () => {
+  const n = Number(b.dataset.step);
+  for (let s = 2; s < n; s++) touchStep(s);
+  showStep(n);
+}));
+
+form.addEventListener('input', (e) => {
+  const name = e.target.name;
+  if (name) state.touched.add(Object.keys(INPUT_OF).find((k) => INPUT_OF[k] === name) || name);
+  if (name === 'lat' || name === 'lon') moveMarker();
+  render();
+});
+form.addEventListener('submit', (e) => e.preventDefault());
+$('#gate-ok').addEventListener('change', () => updateButtons());
+
+$('#copy').addEventListener('click', async () => {
+  await navigator.clipboard.writeText($('#preview').textContent);
+  $('#copy').textContent = 'Copied';
+  setTimeout(() => { $('#copy').textContent = 'Copy'; }, 1500);
+});
+
+// --- map ----------------------------------------------------------------------------
+
+let map = null;
+let marker = null;
+
+function initMap() {
+  if (map || !form.beacon.checked) return;
+  if (!window.L) {
+    $('.map-wrap').classList.add('map-off');
+    return;
+  }
+  const lat = Number(form.lat.value);
+  const lon = Number(form.lon.value);
+  const has = form.lat.value !== '' && form.lon.value !== '';
+  map = L.map('map').setView(has ? [lat, lon] : [20, 0], has ? 12 : 2);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; OpenStreetMap contributors',
+  }).addTo(map);
+  map.on('click', (e) => setPosition(e.latlng.lat, e.latlng.lng, false));
+  moveMarker();
+}
+
+function setPosition(lat, lon, center = true) {
+  form.lat.value = lat.toFixed(5);
+  form.lon.value = lon.toFixed(5);
+  state.touched.add('lat');
+  state.touched.add('lon');
+  moveMarker(center);
+  render();
+}
+
+function moveMarker(center = false) {
+  if (!map) return;
+  const lat = Number(form.lat.value);
+  const lon = Number(form.lon.value);
+  if (form.lat.value === '' || form.lon.value === '' || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+  if (marker) {
+    marker.setLatLng([lat, lon]);
+  } else {
+    marker = L.marker([lat, lon]).addTo(map);
+    center = true;
+  }
+  if (center) map.setView([lat, lon], Math.max(map.getZoom(), 13));
+}
+
+form.beacon.addEventListener('change', () => {
+  if (form.beacon.checked) setTimeout(initMap);
+});
+
+$('#locate').addEventListener('click', () => {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    (p) => setPosition(p.coords.latitude, p.coords.longitude),
+    (e) => alert(`Could not get the location: ${e.message}`),
+    { enableHighAccuracy: true, timeout: 15000 },
+  );
+});
+
+// --- logging ------------------------------------------------------------------------
+
+function log(msg, cls = '') {
+  const el = state.logEl;
+  if (!el) return;
+  if (el.id === 'setup-log') $('#setup-log-wrap').hidden = false;
+  const line = document.createElement('div');
+  line.textContent = msg;
+  if (cls) line.className = cls;
+  else if (msg.startsWith('>')) line.className = 'cmd';
+  else if (/^(warning|skip)/.test(msg)) line.className = 'err';
+  el.append(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+/** Run one TNC operation: one at a time, logged, errors shown. */
+async function run(logEl, fn) {
+  if (state.busy) return;
+  state.busy = true;
+  state.logEl = logEl;
+  updateButtons();
+  try {
+    return await fn(state.tnc);
+  } catch (e) {
+    log(`Error: ${e.message}`, 'err');
+    if (!(e instanceof TNCError)) console.error(e);
+    return undefined;
+  } finally {
+    state.busy = false;
+    updateButtons();
+  }
+}
+
+// --- connection -----------------------------------------------------------------------
+
+function setStatus(text, cls = '') {
+  const el = $('#status');
+  el.textContent = text;
+  el.className = `status ${cls}`;
+}
+
+async function detect() {
+  const baud = Number($('#baud').value);
+  setStatus('Looking for the TNC…');
+  const result = await run($('#tools-log'), async (tnc) => {
+    const found = await tnc.find(baud);
+    const info = await tnc.detect();
+    return { found, ...info };
+  });
+  if (!result) {
+    setStatus('Port open, no TNC found (see log below the tools)', 'err');
+    return;
+  }
+  state.fw = result.fw.params ? result.fw : new Firmware(result.fw.model, result.fw.version, null);
+  setStatus(`${result.fw} at ${result.found} baud · MYCALL ${result.mycall || '?'}`, 'ok');
+  if (!form.call.value && result.mycall && result.mycall !== 'NOCALL') {
+    form.call.value = result.mycall;
+  }
+  render();
+}
+
+$('#connect').addEventListener('click', async () => {
+  try {
+    const port = await navigator.serial.requestPort();
+    await disconnect();
+    state.port = port;
+    state.line = new SerialLine(port);
+    state.line.onData(termWrite);
+    state.tnc = new TNC(state.line, (m) => log(m));
+    await state.line.open(Number($('#baud').value));
+    $('#disconnect').hidden = false;
+    await detect();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') setStatus(`Could not open the port: ${e.message}`, 'err');
+  }
+});
+
+async function disconnect() {
+  if (!state.line) return;
+  await state.line.close();
+  Object.assign(state, { port: null, line: null, tnc: null, fw: null });
+  $('#disconnect').hidden = true;
+  setStatus('Not connected');
+  render();
+}
+
+$('#disconnect').addEventListener('click', disconnect);
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('disconnect', (e) => {
+    if (e.target === state.port) disconnect().then(() => setStatus('TNC unplugged', 'err'));
+  });
+}
+
+// --- apply -------------------------------------------------------------------------------
+
+$('#apply').addEventListener('click', async () => {
+  const { cfg, errors } = render();
+  if (Object.keys(errors).length) return;
+  const baud = Number($('#baud').value);
+  const logEl = $('#setup-log');
+  logEl.innerHTML = '';
+  if (form.action.value === 'beacon') {
+    const ok = await run(logEl, async (tnc) => {
+      await beaconOnly(tnc, cfg, baud);
+      return true;
+    });
+    if (ok) log('Beacon updated.', 'ok');
+    return;
+  }
+  if (!confirm(`Factory-reset the TNC and set it up as a ${MODES[cfg.mode].name.toLowerCase()} for ${cfg.call}?`)) return;
+  const result = await run(logEl, (tnc) => setup(tnc, cfg, baud));
+  if (!result) return;
+  state.fw = result.fw.params ? result.fw : state.fw;
+  log(`Done: ${cfg.call} is a ${MODES[cfg.mode].name.toLowerCase()} on firmware ${result.fw}.`, 'ok');
+  const keys = /^(MYCALL|MYALIAS|INTFACE|ABAUD|DIGIPEAT|UIDIGI|UIDWAIT|UIFLOOD|UITRACE|UIDUPE|HID|DWAIT|CD|BEACON|BTEXT|PBBS|TXDELAY)\s/;
+  for (const line of result.display.split('\n')) if (keys.test(line)) log(mask(line));
+  setStatus(`${result.fw} at ${baud} baud · MYCALL ${cfg.call}`, 'ok');
+  render();
+});
+
+async function downloadBackup(logEl) {
+  const result = await run(logEl, (tnc) => backup(tnc, Number($('#baud').value)));
+  if (!result) return false;
+  const url = URL.createObjectURL(new Blob([result.text], { type: 'text/plain' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: result.filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  log(`Saved ${result.filename}`, 'ok');
+  state.backedUp = true;
+  return true;
+}
+
+$('#gate-backup').addEventListener('click', async () => {
+  $('#setup-log').innerHTML = '';
+  if (await downloadBackup($('#setup-log'))) {
+    $('#gate-ok').checked = true;
+    updateButtons();
+  }
+});
+
+// --- tools ----------------------------------------------------------------------------------
+
+$('#do-backup').addEventListener('click', () => downloadBackup($('#tools-log')));
+
+$('#tx-beacon').addEventListener('click', async () => {
+  if (!confirm('Key the transmitter now and send the beacon stored on the TNC?')) return;
+  const ok = await run($('#tools-log'), async (tnc) => {
+    await transmitBeacon(tnc, Number($('#baud').value));
+    return true;
+  });
+  if (ok) log('Check aprs.fi or a nearby station to see if it was received.', 'ok');
+});
+
+const utc = () => $('#clock-utc').checked;
+
+function fmtOffset(off) {
+  if (off === null) return 'unknown (clock not set or not readable)';
+  if (Math.abs(off) < 1.5) return 'in sync (within 1 s)';
+  return `${off > 0 ? '+' : ''}${Math.round(off)} s (${off > 0 ? 'ahead' : 'behind'})`;
+}
+
+async function showClock(prefix = '') {
+  const [raw, off] = await readClock(state.tnc, utc());
+  const now = new Date();
+  const host = utc() ? `${now.toISOString().slice(0, 19).replace('T', ' ')} UTC` : now.toLocaleString();
+  $('#clock-out').textContent = `${prefix}TNC clock:      ${raw}\nThis computer:  ${host}\nOffset:         ${fmtOffset(off)}`;
+  return off;
+}
+
+$('#clock-read').addEventListener('click', () => run($('#tools-log'), async (tnc) => {
+  await tnc.find(Number($('#baud').value));
+  await showClock();
+}));
+
+$('#clock-set').addEventListener('click', () => run($('#tools-log'), async (tnc) => {
+  await tnc.find(Number($('#baud').value));
+  await sendClock(tnc, utc());
+  const off = await showClock('Set. ');
+  if (off === null || Math.abs(off) >= 2) throw new TNCError('the TNC clock does not match after setting it');
+}));
+
+$('#show').addEventListener('click', () => run($('#tools-log'), async (tnc) => {
+  await tnc.find(Number($('#baud').value));
+  $('#show-out').textContent = (await tnc.display()).split('\n').map(mask).join('\n');
+}));
+
+// --- terminal and monitor ---------------------------------------------------------------------
+
+const term = $('#term');
+let partial = null; // text node of the unfinished last line
+const MAX_LINES = 3000;
+// "N0CALL-9>APRS,WIDE1-1*,WIDE2-1 <UI>:", possibly after the prompt or a time stamp
+const HEADER_RE = /^(?:cmd:)?(?:[\d/:\s]+)?([A-Z0-9]{1,6}(?:-\d{1,2})?)>([A-Z0-9]{1,6}(?:-\d{1,2})?)((?:,[A-Z0-9]{1,6}(?:-\d{1,2})?\*?)*)/i;
+const heard = new Map();
+
+function termWrite(text) {
+  const clean = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+  const parts = clean.split('\n');
+  for (let i = 0; i < parts.length; i++) {
+    if (!partial) {
+      partial = document.createElement('div');
+      term.append(partial);
+    }
+    partial.textContent += parts[i];
+    if (i < parts.length - 1) finishLine(partial);
+  }
+  while (term.childElementCount > MAX_LINES) term.firstElementChild.remove();
+  if ($('#term-scroll').checked) term.scrollTop = term.scrollHeight;
+}
+
+function finishLine(el) {
+  const text = el.textContent;
+  el.textContent = mask(text);
+  const m = HEADER_RE.exec(text);
+  if (m) {
+    el.className = 'pkt';
+    noteHeard(m[1].toUpperCase(), m[3].slice(1));
+  }
+  partial = null;
+}
+
+function noteHeard(call, path) {
+  const entry = heard.get(call) || { count: 0 };
+  heard.set(call, { count: entry.count + 1, time: new Date(), path });
+  const rows = [...heard.entries()].sort((a, b) => b[1].time - a[1].time).slice(0, 100);
+  const tbody = $('#heard');
+  tbody.innerHTML = '';
+  for (const [c, h] of rows) {
+    const tr = document.createElement('tr');
+    for (const v of [c, h.count, h.time.toLocaleTimeString(), h.path || 'direct']) {
+      const td = document.createElement('td');
+      td.textContent = v;
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+}
+
+$('#term-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.line || state.busy) return;
+  const line = $('#term-line').value;
+  $('#term-line').value = '';
+  await state.line.write(`${line}\r`);
+});
+
+$$('[data-send]').forEach((b) => b.addEventListener('click', () => {
+  if (!state.line || state.busy) return;
+  // data-send holds escapes like \x03 and \r as text
+  const text = b.dataset.send.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\r/g, '\r');
+  state.line.write(text);
+}));
+
+$('#term-clear').addEventListener('click', () => {
+  term.innerHTML = '';
+  partial = null;
+});
+
+// --- tabs and start -----------------------------------------------------------------------------
+
+$$('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+  $$('[data-tab]').forEach((t) => t.setAttribute('aria-selected', String(t === b)));
+  $$('.tab').forEach((s) => { s.hidden = s.id !== `tab-${b.dataset.tab}`; });
+  if (b.dataset.tab === 'terminal') $('#term-line').focus();
+}));
+
+if (!('serial' in navigator)) {
+  $('#unsupported').hidden = false;
+  $('#connect').disabled = true;
+}
+
+load();
+showStep(1);
