@@ -28,6 +28,11 @@ here too. Plain HTML, CSS and JavaScript modules: no framework, no build step.
 
 ## Quick start
 
+**Online:** open <https://edufortes.github.io/kpc3-tools/> in Chrome or Edge,
+press **Connect TNC** and choose the serial port.
+
+**Locally:**
+
 ```sh
 cd web
 python3 -m http.server 8000
@@ -407,9 +412,11 @@ CHROME=/path/to/chrome node tools/screenshots.mjs
 
 ## Hosting
 
-Any static web server over HTTPS works; there is nothing to build. GitHub
-Pages serves only the repository root or a `docs/` folder, so serving `web/`
-needs a small GitHub Actions workflow that publishes this folder.
+The page is published on GitHub Pages by
+[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to
+`main` that changes `web/`: it runs the tests, then publishes `index.html`,
+`style.css` and `js/` (not the tests, tools or screenshots). Any other static
+web server over HTTPS works too; there is nothing to build.
 
 ## Limitations
 

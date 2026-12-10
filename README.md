@@ -18,8 +18,9 @@ Command-line tools to factory-reset, configure, back up, restore and set the clo
 
 ## Web version
 
-[`web/`](web/) does the same from a browser (Chrome, Edge or Opera on desktop,
-through the Web Serial API), with nothing to install:
+**Open it at <https://edufortes.github.io/kpc3-tools/>.** [`web/`](web/) does
+the same from a browser (Chrome, Edge or Opera on desktop, through the Web
+Serial API), with nothing to install:
 
 - a setup wizard for the fill-in and wide-coverage APRS digipeaters (with a
   position beacon picked on a map), the packet digipeater, the PBBS and KISS,
