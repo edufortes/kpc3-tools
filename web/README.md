@@ -385,7 +385,7 @@ two are kept in step by hand.
 
 ```sh
 cd web
-node --test tests/
+node --test tests/*.test.mjs
 ```
 
 The tests run the real protocol code against `tests/fake-tnc.mjs`, a small
