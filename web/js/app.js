@@ -48,11 +48,11 @@ function slotMarkup(n) {
         <small data-i18n="b.offset.help">e.g. -600 or +5000; 0 for simplex, empty to leave it out.</small></label>
       <label data-kinds="repeater"><span data-i18n="b.toneType">Tone</span>
         <select name="${k('toneType')}">
+          <option value="" data-i18n="b.tone.none">Not given</option>
+          <option value="off" data-i18n="b.tone.off">No tone</option>
           <option value="T" data-i18n="b.tone.T">Tone on access (CTCSS)</option>
           <option value="C" data-i18n="b.tone.C">Tone squelch, both ways (CTCSS)</option>
           <option value="D" data-i18n="b.tone.D">Digital code squelch (DCS)</option>
-          <option value="off" data-i18n="b.tone.off">No tone</option>
-          <option value="" data-i18n="b.tone.none">Not given</option>
         </select></label>
       <label data-kinds="repeater"><span data-i18n="b.tone">Tone (Hz) or DCS code</span>
         <input name="${k('tone')}" placeholder="88.5"></label>

@@ -111,6 +111,7 @@ await shot('setup-station.png', { fullPage: true });
 await page.click('[data-step="3"]');
 // Beacons 2 to 4: a repeater, an object and a status text near the sample position
 await page.selectOption('[name=b2kind]', 'repeater');
+await page.selectOption('[name=b2toneType]', 'T');
 for (const [k, v] of Object.entries({ b2freq: '439.250', b2offset: '-7600', b2tone: '67', b2range: '30',
   b2lat: '50.11334', b2lon: '8.73276', b2comment: 'Net Wed 20h' })) await page.fill(`[name=${k}]`, v);
 await page.selectOption('[name=b3kind]', 'object');

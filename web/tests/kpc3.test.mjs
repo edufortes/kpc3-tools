@@ -278,6 +278,17 @@ test('beacon slot errors', () => {
   assert.deepEqual(validate({ ...SLOTS, mode: 'digi' }).cfg.slots, []);
 });
 
+test('repeater tone is optional', () => {
+  const { b2toneType, b2tone, ...noTone } = SLOTS;
+  const { cfg, errors } = validate(noTone);
+  assert.deepEqual(errors, {});
+  assert.ok(beaconSettings(cfg, 'APN391').includes('LT 2 ;146.940  *111111z5012.00N/00842.00Er146.940MHz -060 R40k Net Wed 20h'));
+  // a repeater without a subtone, said so on the air
+  const off = validate({ ...SLOTS, b2toneType: 'off', b2tone: '' });
+  assert.deepEqual(off.errors, {});
+  assert.match(beaconSettings(off.cfg, 'APN391').find((c) => c.startsWith('LT 2')), /MHz Toff -060/);
+});
+
 test('repeater comment and its parsing', () => {
   const c = repeaterComment({ freq: 439.25, toneType: 'C', tone: '067', offset: -7600, range: 30 });
   assert.equal(c, '439.250MHz C067 -760 R30k');

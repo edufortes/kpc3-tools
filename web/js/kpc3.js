@@ -292,7 +292,7 @@ export const SLOT_FIELDS = ['kind', 'name', 'lat', 'lon', 'symbol', 'comment', '
 export const slotKey = (n, f) => `b${n}${f}`;
 export const SLOT_DEFAULTS = {
   kind: 'off', name: '', lat: '', lon: '', symbol: '/r', comment: '', path: '', interval: 10, freq: '', offset: '',
-  toneType: 'T', tone: '', range: '',
+  toneType: '', tone: '', range: '',
 };
 /** Per kind when it is picked: what fits it best. */
 export const KIND_DEFAULTS = {
