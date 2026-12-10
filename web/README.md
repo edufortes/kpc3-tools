@@ -56,9 +56,11 @@ Web Serial need a web server (`localhost` or HTTPS).
 **Connect TNC** opens the port at the selected baud rate and looks for the
 `cmd:` prompt, whatever state the TNC is in:
 
-1. It tries the selected baud rate, then 9600, 1200, 19200, 4800, 2400 and 300.
-2. If nothing answers, it sends the KISS exit (`C0 FF C0`) and Ctrl-C at each
-   rate, for a TNC in KISS mode or in a connected session.
+1. It tries the selected baud rate. If nothing answers, it sends the KISS exit
+   (`C0 FF C0`) and Ctrl-C there, for a TNC in KISS mode or in a converse or
+   connected session. Leaving KISS sets `INTFACE TERMINAL`.
+2. Then it tries 9600, 1200, 19200, 4800, 2400 and 300, and the KISS exit at
+   each of them.
 3. Last, it sends `*` for a TNC waiting for autobaud.
 
 Then it reads the model and firmware (`VERSION` on 9.x, the `RESET` banner on
@@ -270,8 +272,12 @@ or at a nearby station). The firmware has no command for this, so the page:
 1. reads `LT 1` and `LTP 1` and checks `XMITOK` is on;
 2. saves `UNPROTO` and `CR`, sets `UNPROTO` to the beacon's destination and
    path and `CR OFF` (so no carriage return is added to the packet);
-3. sends `CONVERSE`, the beacon text, then Ctrl-C back to the prompt;
-4. restores `UNPROTO` and `CR`, also if something failed.
+3. sends `K` (`CONVERS`, converse mode), the beacon text, then Ctrl-C back to
+   the prompt;
+4. waits up to 8 seconds for the TNC to show its own frame in the monitor,
+   which confirms it went on the air (with `MONITOR ON`, as every digipeater
+   setup sets);
+5. restores `UNPROTO` and `CR`, also if something failed.
 
 It asks before keying the transmitter. Nothing in the configuration changes.
 
@@ -380,7 +386,7 @@ node --test tests/
 The tests run the real protocol code against `tests/fake-tnc.mjs`, a small
 KPC-3 simulator shaped like a Web Serial port. It knows the prompt, autobaud,
 the callsign prompt, KISS, NEWUSER mode, `RESET`, `DISPLAY`, `VERSION`,
-`CONVERSE` and setting parameters. Covered: finding the TNC at another baud
+`CONVERS` and setting parameters. Covered: finding the TNC at another baud
 rate and in KISS mode; a full setup from NEWUSER mode on 8.3 (skipping
 `UIDUPE`) and reading it back; PBBS and KISS setups; updating only the beacon;
 transmitting the beacon; remote control (including a refused callsign, and the
@@ -407,15 +413,17 @@ needs a small GitHub Actions workflow that publishes this folder.
 
 ## Limitations
 
-- **Not yet tested on a real TNC.** The protocol is a line-by-line port of the
-  Python tools, which are tested on 8.3, 9.0N and 9.1, but the web page has only
-  run against the simulator. To check on hardware: connecting through a USB
-  serial adapter, finding the TNC at a wrong baud rate, a full setup, a restore
-  on 9.1 (changing `PBBS`, `MYREMOTE` or `PBUSERS` reboots the TNC mid-way),
-  how 9.1 lays out `LT` / `LTP` / `BLT` in `DISPLAY`, and **transmit beacon
-  now** (the `CONVERSE` method is not in the Python tools).
+- **Tested on a real KPC-3 Plus with firmware 9.1** (through a USB serial
+  adapter), using the page's protocol code: finding the TNC at a wrong baud
+  rate, in KISS mode and in NEWUSER mode, reading the settings, backup
+  (identical to `kpc3-backup.py`), the clock, every setup mode read back,
+  transmit beacon now, update the beacon only, remote control, and a restore
+  over a different setup (with the reboots of `PBBS` and `MYREMOTE` mid-way)
+  giving an identical backup. Firmware 8.3 and 9.0N have only run in the
+  simulator so far, and the page's buttons themselves only in a browser
+  against the simulator.
 - The heard stations list understands the TNC's default monitor format
-  (`CALL>DEST,PATH <UI>:`); other `MSTAMP` or `HEADERLN` settings may not be
+  (`CALL>DEST,PATH: <UI>:`); other `MSTAMP` or `HEADERLN` settings may not be
   recognised.
 - In KISS mode the page has no monitor: it would have to decode KISS frames.
 - English only.

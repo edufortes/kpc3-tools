@@ -73,7 +73,7 @@ test('beacon only, transmit beacon now, backup', async () => {
   await beaconOnly(tnc, cfg, 9600);
   assert.equal(fake.multi['BLT 1'], 'EVERY 00:15:00');
   assert.ok(!fake.sent.includes('RESTORE DEFAULT'));
-  await transmitBeacon(tnc, 9600);
+  assert.equal(await transmitBeacon(tnc, 9600), true);
   assert.deepEqual(fake.transmitted, [{
     from: 'N0CALL-10', to: 'APN391 VIA WIDE2-1', cr: 'OFF', text: '!0100.00N/00200.00E#Wide-area Digi',
   }]);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  Firmware, aprsLat, aprsLon, commandsFor, displayParams, formFromDisplay, mask, parseVersionModel, readBackup,
+  Firmware, aprsLat, aprsLon, commandsFor, displayParams, callOf, formFromDisplay, mask, parseVersionModel, readBackup,
   restorePlan, defaultPtext, modeSettings, nextSsid, remoteSettings, weakPassword, parse, parseBanner, parseVersion, plan, tocall,
   validate,
 } from '../js/kpc3.js';
@@ -217,4 +217,19 @@ test('formFromDisplay: kiss and remote', () => {
   assert.equal(r.values.remoteCall, 'N0CALL-8');
   assert.equal(r.values.remotePass, undefined, 'the password is never read into the form');
   assert.match(r.notes.join(), /type the password again/);
+});
+
+test('reads the 9.1 factory state as nothing set up', () => {
+  const display = ['DIGIPEAT ON', 'HID      ON', 'MYALIAS  disabled', 'MYCALL   N0CALL', 'MYPBBS   N0CALL-1',
+    'MYREMOTE disabled', 'PBBS     100', 'PTEXT    ', 'UIDIGI   OFF NONE'].join('\n');
+  const { values, notes } = formFromDisplay(display);
+  assert.equal(values.mode, 'fillin');
+  assert.equal(values.remoteOn, false);
+  assert.equal(values.remoteCall, '');
+  assert.match(notes.join(), /factory defaults/);
+  // a PBBS set up from the page has HID OFF
+  const pbbs = formFromDisplay(display.replace('HID      ON', 'HID      OFF'));
+  assert.equal(pbbs.values.mode, 'pbbs');
+  assert.equal(pbbs.values.pbbsCall, 'N0CALL-1');
+  assert.equal(callOf('disabled'), '');
 });

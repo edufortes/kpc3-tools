@@ -127,11 +127,11 @@ await page.click('text=Wide coverage');
 await page.click('[data-tab=terminal]');
 await page.click('#term-clear');
 for (const p of [
-  'N0CALL-9>APDR16,N0CALL-10*,WIDE2-1 <UI>:\r\n=5007.20N/00841.30E[Mobile, 13.8V\r\n',
-  'N0CALL-7>APK102,WIDE1-1,WIDE2-1 <UI>:\r\n!5005.90N/00838.10E-Home station\r\n',
-  'N0CALL-2>APN391,N0CALL-10*,WIDE2* <UI>:\r\n!5010.00N/00850.00E#Fill-in Digi\r\n',
-  'N0CALL-9>APDR16,N0CALL-10*,WIDE2-1 <UI>:\r\n=5007.40N/00841.60E[Mobile, 13.8V\r\n',
-  'N0CALL-5>APMI06,WIDE2-2 <UI>:\r\n@101200z5003.00N/00845.00E_000/000g000t045 Weather\r\n',
+  'N0CALL-9>APDR16,N0CALL-10*,WIDE2-1: <UI>:\r\n=5007.20N/00841.30E[Mobile, 13.8V\r\n',
+  'N0CALL-7>APK102,WIDE1-1,WIDE2-1: <UI>:\r\n!5005.90N/00838.10E-Home station\r\n',
+  'N0CALL-2>APN391,N0CALL-10*,WIDE2*: <UI>:\r\n!5010.00N/00850.00E#Fill-in Digi\r\n',
+  'N0CALL-9>APDR16,N0CALL-10*,WIDE2-1: <UI>:\r\n=5007.40N/00841.60E[Mobile, 13.8V\r\n',
+  'N0CALL-5>APMI06,WIDE2-2: <UI>:\r\n@101200z5003.00N/00845.00E_000/000g000t045 Weather\r\n',
 ]) {
   await page.evaluate((t) => window.__fake.emit(t), p);
   await page.waitForTimeout(120);

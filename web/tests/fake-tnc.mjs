@@ -6,10 +6,11 @@ import { KNOWN_PARAMS } from '../js/kpc3.js';
 
 const FACTORY = {
   MYCALL: 'NOCALL', INTFACE: 'NEWUSER', ABAUD: '0', UIDIGI: 'OFF', DIGIPEAT: 'ON', HID: 'ON',
-  CD: 'INTERNAL', DWAIT: '0', UIDWAIT: 'OFF', UIDUPE: '0', PBBS: '480', MONITOR: 'ON', MRPT: 'ON',
-  BEACON: 'EVERY 0', BTEXT: '', MYALIAS: '', XMITOK: 'ON', TXDELAY: '30', UITRACE: 'disabled,30',
+  CD: 'INTERNAL', DWAIT: '0', UIDWAIT: 'OFF', UIDUPE: '0', PBBS: '100', MONITOR: 'ON', MRPT: 'ON',
+  BEACON: 'EVERY 0', BTEXT: '', MYALIAS: 'disabled', XMITOK: 'ON', TXDELAY: '30', UITRACE: 'disabled,30',
   UIFLOOD: 'disabled,28,ID', RTEXT: '', UNPROTO: 'CQ', CR: 'ON',
-  MYREMOTE: '', MYPBBS: '', NUMNODES: '0', MYNODE: '',
+  // 9.1 shows an unset call as "disabled" and picks MYPBBS and MYNODE by itself
+  MYREMOTE: 'disabled', NUMNODES: '0',
 };
 
 export class FakeTNC {
@@ -17,12 +18,13 @@ export class FakeTNC {
     this.tncBaud = baud;
     this.version = version;
     this.state = state; // prompt | autobaud | callsign | kiss
-    this.values = { ...FACTORY, INTFACE: intface, MYCALL: mycall, ABAUD: String(baud) };
+    const base = mycall.split('-')[0];
+    this.values = { ...FACTORY, INTFACE: intface, MYCALL: mycall, ABAUD: String(baud), MYPBBS: `${base}-1`, MYNODE: `${base}-7` };
     this.active = intface; // INTFACE only changes on RESET
     this.multi = {};
     this.input = '';
     this.sent = []; // command lines received at the prompt
-    this.transmitted = []; // frames sent in CONVERSE mode
+    this.transmitted = []; // frames sent in converse mode
     this.portBaud = null;
   }
 
@@ -85,7 +87,11 @@ export class FakeTNC {
       const line = this.input.trim();
       this.input = '';
       if (this.state === 'converse') {
-        this.transmitted.push({ from: this.values.MYCALL, to: this.values.UNPROTO, cr: this.values.CR, text: line });
+        const frame = { from: this.values.MYCALL, to: this.values.UNPROTO, cr: this.values.CR, text: line };
+        this.transmitted.push(frame);
+        // On the air a little later, then shown by the monitor like the real 9.1
+        const path = frame.to.replace(/\s+VIA\s+/i, ',');
+        if (this.values.MONITOR === 'ON') setTimeout(() => this.emit(`${frame.from}>${path}: <UI>:\r\n${line}\r\n`), 700);
         continue;
       }
       if (this.state === 'callsign') {
@@ -137,7 +143,7 @@ export class FakeTNC {
         : [`${n.padEnd(9)}${this.values[n] ?? 'OFF'}`]));
       return reply(lines.join('\r\n'));
     }
-    if (upper === 'CONVERSE' || upper === 'K') {
+    if (['K', 'CONV', 'CONVE', 'CONVER', 'CONVERS'].includes(upper)) {
       this.state = 'converse';
       return this.emit(echo);
     }
@@ -167,7 +173,7 @@ export class FakeTNC {
       // Disabling the alias keeps the numbers: "disabled,28,ID"
       this.values[name] = `disabled,${old.split(',').slice(1).join(',')}`;
     } else {
-      this.values[name] = value === '%' ? '' : value;
+      this.values[name] = value !== '%' ? value : /^MY/.test(name) ? 'disabled' : '';
     }
     return reply(`${name} was ${old}`);
   }

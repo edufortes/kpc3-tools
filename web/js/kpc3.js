@@ -503,6 +503,12 @@ const firstNumber = (raw) => /^\s*(\d+)/.exec(raw || '')?.[1] ?? null;
  * Turn a TNC's DISPLAY output into wizard values. Returns { values, notes }:
  * values holds only what could be read, notes says what looked odd.
  */
+/** A callsign setting as DISPLAY shows it: 9.1 prints "disabled" for none. */
+export const callOf = (value) => {
+  const v = norm(value || '');
+  return /^(disabled|%)$/i.test(v) ? '' : v;
+};
+
 export function formFromDisplay(display) {
   const [, s] = parse(display);
   const values = {};
@@ -516,11 +522,19 @@ export function formFromDisplay(display) {
   const uiCalls = uidigi.replace(/^(ON|OFF)\s*/, '').split(',').map((c) => c.trim()).filter(Boolean);
   const traced = /^WIDE\b/.test(norm(s.UITRACE || ''));
   const pbbsKb = Number(firstNumber(s.PBBS) || 0);
-  const mypbbs = norm(s.MYPBBS || '');
+  const mypbbs = callOf(s.MYPBBS);
+  const ptextRaw = (s.PTEXT || '').trim();
+  // Factory state: 9.1 gives PBBS 100 and a MYPBBS by itself, with DIGIPEAT and
+  // HID on and no greeting; a PBBS set up from here has HID OFF
+  const factory = pbbsKb > 0 && !ptextRaw && /^ON\b/.test(norm(s.HID || ''))
+    && /^ON\b/.test(norm(s.DIGIPEAT || '')) && !uidigiOn;
   if (norm(s.INTFACE || '') === 'KISS') {
     values.mode = 'kiss';
   } else if (uidigiOn && uiCalls.includes('WIDE1-1')) {
     values.mode = traced ? 'wide' : 'fillin';
+  } else if (factory) {
+    values.mode = 'fillin';
+    notes.push('the TNC shows the factory defaults: nothing is set up yet');
   } else if (pbbsKb > 0 && mypbbs) {
     values.mode = 'pbbs';
   } else if (/^ON\b/.test(norm(s.DIGIPEAT || ''))) {
@@ -531,16 +545,16 @@ export function formFromDisplay(display) {
     notes.push('neither an APRS digipeater, a packet digipeater nor a PBBS is set up on the TNC');
   }
   // MYREMOTE is read back; the password is not, it has to be typed again
-  const myremote = norm(s.MYREMOTE || '');
+  const myremote = callOf(s.MYREMOTE);
   values.remoteOn = Boolean(myremote) && values.mode !== 'kiss';
   values.remoteCall = myremote;
   if (values.remoteOn) notes.push(`remote control is on (MYREMOTE ${myremote}): type the password again to keep it`);
   if (values.mode === 'wide') values.traps = uiCalls.filter((c) => c !== 'WIDE1-1').join(',');
-  if (values.mode === 'wide' || values.mode === 'digi') values.alias = norm(s.MYALIAS || '');
+  if (values.mode === 'wide' || values.mode === 'digi') values.alias = callOf(s.MYALIAS);
   if (values.mode === 'pbbs') {
     values.pbbsCall = mypbbs;
     values.pbbsSize = pbbsKb;
-    const ptext = (s.PTEXT || '').trim();
+    const ptext = ptextRaw;
     // The default greeting stays implicit, so it follows a changed callsign
     values.ptext = !ptext ? '%' : (values.call && ptext === defaultPtext(mypbbs, values.call) ? '' : ptext);
     const users = firstNumber(s.PBUSERS);

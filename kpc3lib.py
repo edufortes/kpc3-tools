@@ -81,19 +81,28 @@ class TNC:
     def find(self, preferred, mycall=None):
         """Locate the TNC's command prompt, whatever state it is in."""
         bauds = [preferred] + [b for b in BAUDS if b != preferred]
-        for baud in bauds:
-            if self.probe(baud) or ("CALLSIGN=>" in self.last_probe and self.answer_callsign(mycall)):
-                self.log(f"TNC found at {baud} baud")
-                return
-        # Maybe in KISS mode or a connected/converse session: try to break out
-        for baud in bauds:
+
+        def break_out(baud):
             self.open(baud)
             self.ser.write(KISS_EXIT)
             time.sleep(0.3)
             self.ser.write(b"\x03")
             time.sleep(2.5)
-            if self.probe(baud):
-                self.log(f"TNC found at {baud} baud (after KISS exit / Ctrl-C)")
+            return self.probe(baud)
+
+        left = " (left KISS mode or a converse session: INTFACE is TERMINAL now)"
+        for baud in bauds:
+            if self.probe(baud) or ("CALLSIGN=>" in self.last_probe and self.answer_callsign(mycall)):
+                self.log(f"TNC found at {baud} baud")
+                return
+            # A TNC in KISS mode is usually at the expected baud rate: try that first
+            if baud == preferred and break_out(baud):
+                self.log(f"TNC found at {baud} baud{left}")
+                return
+        # Maybe in KISS mode or a connected/converse session at another baud rate
+        for baud in bauds[1:]:
+            if break_out(baud):
+                self.log(f"TNC found at {baud} baud{left}")
                 return
         # Maybe waiting for autobaud
         self.open(preferred)

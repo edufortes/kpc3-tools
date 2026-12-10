@@ -3,7 +3,7 @@
 
 import {
   BAUDS, ERROR_MARKS, Firmware, KISS_EXIT, KNOWN_PARAMS, SECRET, baseSettings, beaconSettings, displayParams,
-  ConfigError, LAST, checkRemoteCall, commandsFor, remoteSettings, formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion,
+  ConfigError, LAST, callOf, checkRemoteCall, commandsFor, remoteSettings, formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion,
   parseVersionModel, tocall,
 } from './kpc3.js';
 
@@ -187,18 +187,24 @@ export class TNC {
   /** Locate the command prompt, whatever state the TNC is in. */
   async find(preferred, mycall = null) {
     const bauds = [preferred, ...BAUDS.filter((b) => b !== preferred)];
-    for (const baud of bauds) {
-      if (await this.probe(baud)) return this.found(baud);
-      if (this.lastProbe.includes('CALLSIGN=>') && await this.answerCallsign(mycall)) return this.found(baud);
-    }
-    // Maybe in KISS mode or a connected/converse session: try to break out
-    for (const baud of bauds) {
+    const breakOut = async (baud) => {
       await this.open(baud);
       await this.write(KISS_EXIT);
       await sleep(300);
       await this.write('\x03');
       await sleep(2500);
-      if (await this.probe(baud)) return this.found(baud, ' (after KISS exit / Ctrl-C)');
+      return this.probe(baud);
+    };
+    const left = ' (left KISS mode or a converse session: INTFACE is TERMINAL now)';
+    for (const baud of bauds) {
+      if (await this.probe(baud)) return this.found(baud);
+      if (this.lastProbe.includes('CALLSIGN=>') && await this.answerCallsign(mycall)) return this.found(baud);
+      // A TNC in KISS mode is usually at the expected baud rate: try that first
+      if (baud === preferred && await breakOut(baud)) return this.found(baud, left);
+    }
+    // Maybe in KISS mode or a connected/converse session at another baud rate
+    for (const baud of bauds.slice(1)) {
+      if (await breakOut(baud)) return this.found(baud, left);
     }
     // Maybe waiting for autobaud
     await this.open(preferred);
@@ -405,7 +411,7 @@ export async function setup(tnc, cfg, baud) {
 /** MYREMOTE and whether RTEXT is set (its length, never its text). */
 export async function readRemote(tnc) {
   const value = async (name) => (await tnc.cmd(name, { quiet: true })).trim().replace(new RegExp(`^${name}\\s*`), '');
-  return { remote: await value('MYREMOTE'), passLength: (await value('RTEXT')).length };
+  return { remote: callOf(await value('MYREMOTE')), passLength: (await value('RTEXT')).length };
 }
 
 /** Enable, change or disable remote control on a running TNC, no reset (kpc3-setup.py remote). */
@@ -414,9 +420,9 @@ export async function remoteControl(tnc, remote, pass, baud) {
   if (remote !== 'off') {
     // Not a callsign the TNC already answers to; MYPBBS and MYNODE only while in use
     const value = async (name) => (await tnc.cmd(name, { quiet: true })).trim().split(/\s+/)[1] || '';
-    const taken = { MYCALL: await value('MYCALL'), MYALIAS: await value('MYALIAS') };
-    if (await value('PBBS') !== '0') taken.MYPBBS = await value('MYPBBS');
-    if (!['', '0'].includes(await value('NUMNODES'))) taken.MYNODE = await value('MYNODE');
+    const taken = { MYCALL: await value('MYCALL'), MYALIAS: callOf(await value('MYALIAS')) };
+    if (await value('PBBS') !== '0') taken.MYPBBS = callOf(await value('MYPBBS'));
+    if (!['', '0'].includes(await value('NUMNODES'))) taken.MYNODE = callOf(await value('MYNODE'));
     try {
       checkRemoteCall(remote, taken);
     } catch (e) {
@@ -439,7 +445,7 @@ export async function beaconOnly(tnc, cfg, baud) {
 
 /**
  * Transmit the stored LT 1 beacon once, now. The firmware has no command for
- * that, so: UNPROTO = LTP 1 (destination and path), CONVERSE, send the LT 1
+ * that, so: UNPROTO = LTP 1 (destination and path), CONVERS (K), send the LT 1
  * text as one UI frame, Ctrl-C back to the prompt, then restore UNPROTO and CR
  * (CR OFF so no carriage return is appended to the packet).
  */
@@ -461,24 +467,30 @@ export async function transmitBeacon(tnc, baud) {
   const cr = value(await tnc.cmd('CR', { quiet: true })) || 'ON';
   await tnc.cmd(`UNPROTO ${dest}`);
   await tnc.cmd('CR OFF');
+  let heard = false;
   try {
-    tnc.log(`> CONVERSE, sending to ${dest}: ${text}`);
+    tnc.log(`> K (CONVERS), sending to ${dest}: ${text}`);
     tnc.line.clear();
-    await tnc.write('CONVERSE\r');
+    await tnc.write('K\r');
     // In converse mode the TNC prints no prompt; a prompt means it refused
     const answer = await tnc.readFor(1, ['cmd:']);
-    if (answer.includes('cmd:')) throw new TNCError(`CONVERSE refused: ${answer.replace(/\s+/g, ' ').trim()}`);
+    if (answer.includes('cmd:')) throw new TNCError(`CONVERS refused: ${answer.replace(/\s+/g, ' ').trim()}`);
     await tnc.write(`${text}\r`);
     await sleep(500);
     await tnc.write('\x03'); // Ctrl-C: back to command mode
     if (!(await tnc.readFor(3, ['cmd:'])).includes('cmd:') && !(await tnc.probe(tnc.baud))) {
-      throw new TNCError('no prompt after leaving CONVERSE mode');
+      throw new TNCError('no prompt after leaving converse mode');
     }
+    // With MONITOR ON the TNC prints its own frame once it is on the air; wait
+    // for it so it does not end up in the answers to the commands below
+    heard = (await tnc.readFor(8, [text])).includes(text);
   } finally {
     await tnc.cmd(`UNPROTO ${unproto}`);
     await tnc.cmd(`CR ${cr}`);
   }
-  tnc.log('Beacon handed to the TNC; it transmits when the channel is clear');
+  tnc.log(heard ? 'Beacon transmitted (the TNC monitored its own frame)'
+    : 'Beacon handed to the TNC; it transmits when the channel is clear');
+  return heard;
 }
 
 /** Read the running configuration back as wizard values (nothing changes on the TNC). */
