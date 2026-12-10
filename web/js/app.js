@@ -5,7 +5,8 @@ import {
   checkCall, checkPassword, formFromDisplay, mask, modeDefaults, plan, readBackup, restorePlan, slotKey, validate,
   weakPassword,
 } from './kpc3.js';
-import { pickSymbol, symbolIcon, symbolName } from './symbols.js';
+import { getLang, initialLang, setLang, t, translatePage } from './i18n.js';
+import { pickSymbol, resetPicker, symbolIcon, symbolName } from './symbols.js';
 import {
   CallsignPromptError, NewuserError, SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readRemote, readSettings,
   remoteControl, restore, sendClock, setup, transmitBeacon,
@@ -34,51 +35,53 @@ const state = {
 
 function slotMarkup(n) {
   const k = (f) => slotKey(n, f);
-  const kinds = Object.entries(KINDS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  const kinds = Object.entries(KINDS).map(([v, label]) => `<option value="${v}" data-i18n="kind.${v}">${label}</option>`)
+    .join('');
   return `<fieldset class="slot" data-slot="${n}">
-    <legend>Beacon ${n}</legend>
-    <label>What <select name="${k('kind')}">${kinds}</select></label>
+    <legend><span data-i18n="b.beacon">Beacon</span> ${n}</legend>
+    <label><span data-i18n="b.what">What</span> <select name="${k('kind')}">${kinds}</select></label>
     <div class="fields" data-kinds="object repeater status">
-      <label data-kinds="repeater">Frequency (MHz)
+      <label data-kinds="repeater"><span data-i18n="b.freq">Frequency (MHz)</span>
         <input name="${k('freq')}" type="number" step="0.005" min="100" max="999.995" placeholder="146.940"></label>
-      <label data-kinds="repeater">Offset (kHz)
+      <label data-kinds="repeater"><span data-i18n="b.offset">Offset (kHz)</span>
         <input name="${k('offset')}" type="number" step="10" placeholder="-600">
-        <small>e.g. -600 or +5000; 0 for simplex, empty to leave it out.</small></label>
-      <label data-kinds="repeater">Tone
+        <small data-i18n="b.offset.help">e.g. -600 or +5000; 0 for simplex, empty to leave it out.</small></label>
+      <label data-kinds="repeater"><span data-i18n="b.toneType">Tone</span>
         <select name="${k('toneType')}">
-          <option value="T">Tone on access (CTCSS)</option>
-          <option value="C">Tone squelch, both ways (CTCSS)</option>
-          <option value="D">Digital code squelch (DCS)</option>
-          <option value="off">No tone</option>
-          <option value="">Not given</option>
+          <option value="T" data-i18n="b.tone.T">Tone on access (CTCSS)</option>
+          <option value="C" data-i18n="b.tone.C">Tone squelch, both ways (CTCSS)</option>
+          <option value="D" data-i18n="b.tone.D">Digital code squelch (DCS)</option>
+          <option value="off" data-i18n="b.tone.off">No tone</option>
+          <option value="" data-i18n="b.tone.none">Not given</option>
         </select></label>
-      <label data-kinds="repeater">Tone (Hz) or DCS code
+      <label data-kinds="repeater"><span data-i18n="b.tone">Tone (Hz) or DCS code</span>
         <input name="${k('tone')}" placeholder="88.5"></label>
-      <label data-kinds="repeater">Range (km)
+      <label data-kinds="repeater"><span data-i18n="b.range">Range (km)</span>
         <input name="${k('range')}" type="number" min="1" max="99" placeholder="40"></label>
-      <label data-kinds="object repeater">Name
+      <label data-kinds="object repeater"><span data-i18n="b.name">Name</span>
         <input name="${k('name')}" maxlength="9">
-        <small data-kinds="repeater">Up to 9 characters. Empty: the frequency (e.g. 146.940), as the APRS
+        <small data-kinds="repeater" data-i18n="b.name.rpt">Up to 9 characters. Empty: the frequency (e.g. 146.940), as the APRS
           frequency spec suggests.</small>
-        <small data-kinds="object">Up to 9 characters, shown next to the symbol on maps.</small></label>
-      <label data-kinds="object repeater">Latitude
+        <small data-kinds="object" data-i18n="b.name.obj">Up to 9 characters, shown next to the symbol on maps.</small></label>
+      <label data-kinds="object repeater"><span data-i18n="b.lat">Latitude</span>
         <input name="${k('lat')}" type="number" step="0.00001">
-        <small>Click the map, or type decimal degrees.</small></label>
-      <label data-kinds="object repeater">Longitude
+        <small data-i18n="b.lat.map">Click the map, or type decimal degrees.</small></label>
+      <label data-kinds="object repeater"><span data-i18n="b.lon">Longitude</span>
         <input name="${k('lon')}" type="number" step="0.00001"></label>
-      <div class="label-like" data-kinds="object repeater">Symbol
+      <div class="label-like" data-kinds="object repeater"><span data-i18n="b.symbol">Symbol</span>
         <div class="sym-field"><button type="button" class="sym-btn" data-for="${k('symbol')}"></button>
           <input type="hidden" name="${k('symbol')}"></div></div>
-      <label class="wide"><span data-kinds="object repeater">Comment</span><span data-kinds="status">Status text</span>
+      <label class="wide"><span data-kinds="object repeater" data-i18n="b.comment">Comment</span><span data-kinds="status"
+          data-i18n="b.status">Status text</span>
         <input name="${k('comment')}" maxlength="100">
-        <small data-kinds="repeater">Goes after frequency, tone, offset and range, e.g. a net or a link.</small>
-        <small data-kinds="status">Up to 62 characters, e.g. a net time or a phone number for the digi.</small></label>
-      <label>Path
-        <input name="${k('path')}" class="upper" placeholder="empty for direct"></label>
-      <label>Interval (minutes)
+        <small data-kinds="repeater" data-i18n="b.comment.rpt">Goes after frequency, tone, offset and range, e.g. a net or a link.</small>
+        <small data-kinds="status" data-i18n="b.status.help">Up to 62 characters, e.g. a net time or a phone number for the digi.</small></label>
+      <label><span data-i18n="b.path">Path</span>
+        <input name="${k('path')}" class="upper" placeholder="empty for direct" data-i18n-ph="b.path.ph"></label>
+      <label><span data-i18n="b.interval">Interval (minutes)</span>
         <input name="${k('interval')}" type="number" min="1" max="30">
-        <small data-kinds="repeater">10 is the usual for repeater objects (sent direct).</small></label>
-      <div class="wide"><span class="label">Beacon as transmitted</span>
+        <small data-kinds="repeater" data-i18n="b.interval.rpt">10 is the usual for repeater objects (sent direct).</small></label>
+      <div class="wide"><span class="label" data-i18n="b.preview">Beacon as transmitted</span>
         <pre class="mono small" data-preview="${n}"></pre></div>
     </div>
   </fieldset>`;
@@ -146,17 +149,15 @@ function render() {
   const aprs = MODES[mode].aprs;
   if (aprs) {
     form.comment.placeholder = MODES[mode].comment;
-    $('#comment-help').textContent = 'Filled in for the kind of digipeater picked in step 1; change it freely.';
     renderBeacons(v, cfg, errors);
   }
   $('#call-help').textContent = MODES[mode].ssid
-    ? `With SSID, e.g. N0CALL-${MODES[mode].ssid}: -${MODES[mode].ssid} is filled in for a ${MODES[mode].name.toLowerCase()}.`
-    : 'With SSID if you use one, e.g. N0CALL-10.';
+    ? t('f.call.ssid', { ssid: MODES[mode].ssid, mode: modeName(mode).toLowerCase() })
+    : t('f.call.help');
   if (mode === 'pbbs') {
     form.pbbsCall.placeholder = cfg.pbbsCall && !v.pbbsCall ? cfg.pbbsCall : 'N0CALL-11';
-    form.ptext.placeholder = cfg.ptext && !v.ptext ? cfg.ptext : 'Welcome to ...';
-    $('#ptext-help').textContent = `Up to 127 characters (${v.ptext.length} now). Empty: the greeting shown, `
-      + 'with the main commands. % for none.';
+    form.ptext.placeholder = cfg.ptext && !v.ptext ? cfg.ptext : t('f.ptext.ph');
+    $('#ptext-help').textContent = t('f.ptext.help', { n: v.ptext.length });
   }
 
   // Field errors: only for fields the user has been through
@@ -176,7 +177,7 @@ function render() {
   // Command preview
   const fw = firmware();
   const label = $('#fw-label');
-  label.textContent = state.fw ? `${fw} · ${fw.tocall}` : 'firmware not detected';
+  label.textContent = state.fw ? `${fw} · ${fw.tocall}` : t('p.nofw');
   label.classList.toggle('ok', Boolean(state.fw));
   const beaconOnlyAction = v.action === 'beacon';
   $('#action-beacon').hidden = !aprs;
@@ -184,41 +185,42 @@ function render() {
 
   const errs = Object.values(errors);
   if (errs.length) {
-    $('#preview').textContent = `Fix first:\n- ${errs.join('\n- ')}`;
+    $('#preview').textContent = `${t('p.fix')}\n- ${errs.join('\n- ')}`;
     $('#skipped').textContent = '';
   } else if (form.action.value === 'beacon') {
     $('#preview').textContent = beaconSettings(cfg, fw.tocall, { clear: true }).join('\n');
-    $('#skipped').textContent = 'No reset: only the beacons change.';
+    $('#skipped').textContent = t('p.beaconsonly');
   } else {
     const p = plan(cfg, fw);
     $('#preview').textContent = p.steps.map(mask).join('\n');
     $('#skipped').textContent = p.skipped.length
-      ? `Not in firmware ${fw.version}, skipped: ${p.skipped.join(', ')}`
-      : (state.fw ? '' : 'Connect the TNC to check the commands against its firmware.');
+      ? t('p.skipped', { version: fw.version, list: p.skipped.join(', ') })
+      : (state.fw ? '' : t('p.connect'));
   }
 
   // Summary and gate
   $('#summary').innerHTML = '';
-  const items = [`${MODES[mode].name} as ${cfg.call || '(no callsign)'}`];
+  const items = [t('sum.mode', { mode: modeName(mode), call: cfg.call || t('sum.nocall') })];
   if (mode === 'wide') {
-    items.push(`Answers WIDE1-1${cfg.traps?.length ? `, traps ${cfg.traps.join(', ')}` : ''}, WIDEn-N traced`
-      + (cfg.alias ? `, alias ${cfg.alias}` : ''));
+    items.push(t('sum.wide', {
+      traps: cfg.traps?.length ? t('sum.traps', { traps: cfg.traps.join(', ') }) : '',
+      alias: cfg.alias ? t('sum.alias', { alias: cfg.alias }) : '',
+    }));
   } else if (mode === 'fillin') {
-    items.push('Answers WIDE1-1 only');
+    items.push(t('sum.fillin'));
   } else if (mode === 'digi') {
-    items.push(`Repeats frames via ${cfg.call || 'MYCALL'}${cfg.alias ? ` or ${cfg.alias}` : ''}, no APRS digipeating`);
+    items.push(t('sum.digi', { call: cfg.call || 'MYCALL', alias: cfg.alias ? t('sum.or', { alias: cfg.alias }) : '' }));
   } else if (mode === 'kiss') {
-    items.push(`KISS at ${$('#baud').value} baud, for software on a computer; nothing else is set`);
+    items.push(t('sum.kiss', { baud: $('#baud').value }));
   } else {
-    items.push(`Mailbox ${cfg.pbbsCall || '?'}, ${v.pbbsSize} KB`
-      + (cfg.pbbsUsers ? `, ${cfg.pbbsUsers} users at once` : ''));
-    items.push(cfg.ptext === '%' ? 'No greeting' : `Greeting: ${cfg.ptext || '?'}`);
+    items.push(t('sum.pbbs', { call: cfg.pbbsCall || '?', size: v.pbbsSize,
+      users: cfg.pbbsUsers ? t('sum.users', { n: cfg.pbbsUsers }) : '' }));
+    items.push(cfg.ptext === '%' ? t('sum.nogreet') : t('sum.greet', { text: cfg.ptext || '?' }));
   }
   items.push((aprs ? `DWAIT ${v.dwaitMs || 0} ms, UIDUPE ${v.uidupe} s, ` : '') + `CD ${String(v.cd).toUpperCase()}`);
-  if (aprs) items.push(...(cfg.slots.length ? cfg.slots.map(describeSlot) : ['No beacons']));
+  if (aprs) items.push(...(cfg.slots.length ? cfg.slots.map(describeSlot) : [t('sum.nobeacons')]));
   if (mode !== 'kiss') {
-    items.push(cfg.remote ? `Remote control via ${cfg.remote}, password of ${v.remotePass.length} characters`
-      : 'No remote control');
+    items.push(cfg.remote ? t('sum.remote', { call: cfg.remote, n: v.remotePass.length }) : t('sum.noremote'));
   }
   for (const text of items) {
     const li = document.createElement('li');
@@ -234,12 +236,13 @@ function render() {
   return { cfg, errors };
 }
 
-const KIND_LABEL = { station: 'this station', object: 'object', repeater: 'repeater', status: 'status' };
+/** Name of a mode in the page language. */
+const modeName = (mode) => t(`mode.${mode}`);
 
 function describeSlot(slot) {
-  const what = slot.kind === 'station' ? 'position of this station'
-    : slot.kind === 'status' ? 'status text' : `${KIND_LABEL[slot.kind]} ${slot.name}`;
-  return `Beacon ${slot.n}: ${what}, every ${slot.interval} min via ${slot.path || 'direct'}`;
+  const what = slot.kind === 'station' ? t('sum.slot.station')
+    : slot.kind === 'status' ? t('sum.slot.status') : `${t(`kind.${slot.kind}.short`)} ${slot.name}`;
+  return t('sum.slot', { n: slot.n, what, interval: slot.interval, path: slot.path || t('sum.direct') });
 }
 
 /** Beacon step: what each slot shows, the previews, the symbols and the map. */
@@ -257,13 +260,13 @@ function renderBeacons(v, cfg, errors) {
   for (const slot of cfg.slots) {
     const pre = slot.n === 1 ? $('#beacon-preview') : $(`[data-preview="${slot.n}"]`);
     pre.textContent = `${cfg.call || 'N0CALL'}>${firmware().tocall}${slot.path ? `,${slot.path}` : ''}:${slot.text}\n`
-      + `${slot.text.length} of ${BEACON_MAX} characters`;
+      + t('b.chars', { n: slot.text.length, max: BEACON_MAX });
   }
   if (!cfg.beacon || ['lat', 'lon', 'symbol', 'comment'].some((f) => errors[f])) $('#beacon-preview').textContent = '';
   for (const b of $$('.sym-btn')) {
     const symbol = form[b.dataset.for].value;
     const label = document.createElement('span');
-    label.textContent = `${symbol || 'pick'}${symbolName(symbol) ? ` · ${symbolName(symbol)}` : ''}`;
+    label.textContent = `${symbol || t('b.pick')}${symbolName(symbol) ? ` · ${symbolName(symbol)}` : ''}`;
     b.replaceChildren(symbolIcon(symbol), label);
   }
 
@@ -274,7 +277,8 @@ function renderBeacons(v, cfg, errors) {
   select.replaceChildren(...placed.map((n) => {
     const o = document.createElement('option');
     o.value = n;
-    o.textContent = n === 1 ? 'beacon 1 (this station)' : `beacon ${n} (${v[slotKey(n, 'name')] || v[slotKey(n, 'kind')]})`;
+    o.textContent = n === 1 ? t('s3.target1')
+      : t('s3.targetn', { n, what: v[slotKey(n, 'name')] || t(`kind.${v[slotKey(n, 'kind')]}.short`) });
     return o;
   }));
   if (placed.includes(Number(keep))) select.value = keep;
@@ -300,7 +304,7 @@ function updateButtons(hasErrors = Object.keys(validate(readForm()).errors).leng
   const connected = Boolean(state.tnc);
   const full = form.action.value === 'full';
   $('#apply').disabled = state.busy || !connected || hasErrors || (full && !$('#gate-ok').checked);
-  $('#apply').textContent = connected ? 'Apply to TNC' : 'Connect the TNC to apply';
+  $('#apply').textContent = connected ? t('ap.button') : t('ap.connect');
   for (const id of ['tx-beacon', 'do-backup', 'clock-read', 'clock-set', 'show', 'gate-backup', 'load-tnc',
     'to-terminal']) {
     $(`#${id}`).disabled = state.busy || !connected;
@@ -382,8 +386,8 @@ $('#gate-ok').addEventListener('change', () => updateButtons());
 
 $('#copy').addEventListener('click', async () => {
   await navigator.clipboard.writeText($('#preview').textContent);
-  $('#copy').textContent = 'Copied';
-  setTimeout(() => { $('#copy').textContent = 'Copy'; }, 1500);
+  $('#copy').textContent = t('p.copied');
+  setTimeout(() => translatePage($('#copy')), 1500);
 });
 
 // --- map ----------------------------------------------------------------------------
@@ -455,7 +459,7 @@ $('#locate').addEventListener('click', () => {
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(
     (p) => setPosition(Number($('#place-target').value), p.coords.latitude, p.coords.longitude),
-    (e) => alert(`Could not get the location: ${e.message}`),
+    (e) => alert(t('s3.locate.fail', { msg: e.message })),
     { enableHighAccuracy: true, timeout: 15000 },
   );
 });
@@ -476,7 +480,7 @@ function log(msg, cls = '') {
   line.textContent = msg;
   if (cls) line.className = cls;
   else if (msg.startsWith('>')) line.className = 'cmd';
-  else if (/^(warning|skip)/.test(msg)) line.className = 'err';
+  else if (/^(warning|skip|aviso|omitido)/.test(msg)) line.className = 'err';
   el.append(line);
   el.scrollTop = el.scrollHeight;
   // Bring the log into view if the action that writes to it is far down the page
@@ -491,8 +495,7 @@ function showNewuser(on) {
 
 /** A new TNC waits for its callsign before anything else: ask for one. */
 function askCallsign() {
-  const answer = prompt('The TNC is new and asks for its callsign (MYCALL) before anything else. '
-    + 'Callsign to give it:', form.call.value);
+  const answer = prompt(t('ask.call'), form.call.value);
   if (answer === null) return null;
   try {
     return checkCall(answer);
@@ -517,12 +520,12 @@ async function run(logEl, fn) {
       const call = askCallsign();
       if (!call) throw e;
       state.tnc.promptCall = call;
-      log(`Answering the callsign prompt with ${call}`);
+      log(t('log.answer', { call }));
       return await fn(state.tnc);
     }
   } catch (e) {
     if (e instanceof NewuserError) showNewuser(true);
-    log(`Error: ${e.message}`, 'err');
+    log(t('log.error', { msg: e.message }), 'err');
     if (!(e instanceof TNCError || e instanceof ConfigError)) console.error(e);
     return undefined;
   } finally {
@@ -533,29 +536,31 @@ async function run(logEl, fn) {
 
 // --- connection -----------------------------------------------------------------------
 
+/** text: a function, so the status follows a change of language. */
 function setStatus(text, cls = '') {
+  state.status = { text, cls };
   const el = $('#status');
-  el.textContent = text;
+  el.textContent = text();
   el.className = `status ${cls}`;
 }
 
 async function detect() {
   const baud = Number($('#baud').value);
-  setStatus('Looking for the TNC…');
+  setStatus(() => t('st.looking'));
   const result = await run($('#tools-log'), async (tnc) => {
     const found = await tnc.find(baud);
     const info = await tnc.detect();
     return { found, ...info };
   });
   if (!result) {
-    setStatus('Port open, no TNC found (see log below the tools)', 'err');
+    setStatus(() => t('st.notfound'), 'err');
     return;
   }
   state.fw = result.fw.params ? result.fw : new Firmware(result.fw.model, result.fw.version, null);
   showNewuser(result.newuser);
   renderRestore();
-  setStatus(`${result.fw} at ${result.found} baud · MYCALL ${result.mycall || '?'}`
-    + (result.newuser ? ' · NEWUSER mode' : ''), result.newuser ? '' : 'ok');
+  setStatus(() => t('st.found', { fw: result.fw, baud: result.found, call: result.mycall || '?' })
+    + (result.newuser ? t('st.newuser') : ''), result.newuser ? '' : 'ok');
   if (!form.call.value && result.mycall && result.mycall !== 'NOCALL') {
     form.call.value = result.mycall;
   }
@@ -574,7 +579,7 @@ $('#connect').addEventListener('click', async () => {
     $('#disconnect').hidden = false;
     await detect();
   } catch (e) {
-    if (e.name !== 'NotFoundError') setStatus(`Could not open the port: ${e.message}`, 'err');
+    if (e.name !== 'NotFoundError') setStatus(() => t('st.openfail', { msg: e.message }), 'err');
   }
 });
 
@@ -584,14 +589,14 @@ async function disconnect() {
   Object.assign(state, { port: null, line: null, tnc: null, fw: null });
   showNewuser(false);
   $('#disconnect').hidden = true;
-  setStatus('Not connected');
+  setStatus(() => t('st.off'));
   render();
 }
 
 $('#disconnect').addEventListener('click', disconnect);
 if ('serial' in navigator) {
   navigator.serial.addEventListener('disconnect', (e) => {
-    if (e.target === state.port) disconnect().then(() => setStatus('TNC unplugged', 'err'));
+    if (e.target === state.port) disconnect().then(() => setStatus(() => t('st.unplugged'), 'err'));
   });
 }
 
@@ -608,24 +613,23 @@ $('#apply').addEventListener('click', async () => {
       await beaconOnly(tnc, cfg, baud);
       return true;
     });
-    if (ok) log('Beacon updated.', 'ok');
+    if (ok) log(t('ap.beacons'), 'ok');
     return;
   }
-  if (!confirm(`Factory-reset the TNC and set it up as a ${MODES[cfg.mode].name.toLowerCase()} for ${cfg.call}?`)) return;
+  if (!confirm(t('ap.confirm', { mode: modeName(cfg.mode).toLowerCase(), call: cfg.call }))) return;
   const result = await run(logEl, (tnc) => setup(tnc, cfg, baud));
   if (!result) return;
   state.fw = result.fw.params ? result.fw : state.fw;
   showNewuser(false);
   if (cfg.mode === 'kiss') {
-    log(`Done: the TNC now speaks KISS at ${baud} baud. Disconnect here and use it from your packet software. `
-      + 'To change it again, connect here: the page sends the KISS exit first.', 'ok');
-    setStatus(`${result.fw} at ${baud} baud · KISS mode`, 'ok');
+    log(t('ap.kiss', { baud }), 'ok');
+    setStatus(() => t('st.kiss', { fw: result.fw, baud }), 'ok');
     return;
   }
-  log(`Done: ${cfg.call} is a ${MODES[cfg.mode].name.toLowerCase()} on firmware ${result.fw}.`, 'ok');
+  log(t('ap.done', { call: cfg.call, mode: modeName(cfg.mode).toLowerCase(), fw: result.fw }), 'ok');
   const keys = /^(MYCALL|MYALIAS|MYPBBS|MYREMOTE|INTFACE|ABAUD|DIGIPEAT|UIDIGI|UIDWAIT|UIFLOOD|UITRACE|UIDUPE|HID|DWAIT|CD|BEACON|BTEXT|PBBS|PBUSERS|PTEXT|TXDELAY)\s/;
   for (const line of result.display.split('\n')) if (keys.test(line)) log(mask(line));
-  setStatus(`${result.fw} at ${baud} baud · MYCALL ${cfg.call}`, 'ok');
+  setStatus(() => t('st.found', { fw: result.fw, baud, call: cfg.call }), 'ok');
   render();
 });
 
@@ -639,12 +643,12 @@ $('#to-terminal').addEventListener('click', async () => {
   });
   if (!result) return;
   if (result.newuser) {
-    log('Still in NEWUSER mode after the reset.', 'err');
+    log(t('nu.still'), 'err');
     return;
   }
   state.fw = result.fw.params ? result.fw : state.fw;
   showNewuser(false);
-  setStatus(`${result.fw} at ${result.found} baud · MYCALL ${result.mycall || '?'}`, 'ok');
+  setStatus(() => t('st.found', { fw: result.fw, baud: result.found, call: result.mycall || '?' }), 'ok');
   render();
 });
 
@@ -661,17 +665,18 @@ function applyValues({ values, notes }, source) {
   render();
   updateMarkers(true); // only if the map exists; step 3 builds it otherwise
   const count = (values.beacon ? 1 : 0) + EXTRA_SLOTS.filter((n) => merged[slotKey(n, 'kind')] !== 'off').length;
-  const what = MODES[merged.mode].aprs ? (count ? `, ${count} beacon${count > 1 ? 's' : ''}` : ', no beacon') : '';
-  log(`Loaded from ${source}: ${MODES[merged.mode].name.toLowerCase()} ${merged.call || ''}${what}`, 'ok');
-  for (const note of notes) log(`note: ${note}`, 'err');
-  log('Nothing was changed on the TNC. Review the steps, then apply.');
+  const what = MODES[merged.mode].aprs ? t(count > 1 ? 'ld.beacons' : count ? 'ld.beacon' : 'ld.nobeacon', { n: count })
+    : '';
+  log(t('ld.loaded', { source, mode: modeName(merged.mode).toLowerCase(), call: merged.call || '', what }), 'ok');
+  for (const note of notes) log(t('ld.note', { note }), 'err');
+  log(t('ld.nochange'));
 }
 
 $('#load-tnc').addEventListener('click', async () => {
   const logEl = $('#setup-log');
   logEl.innerHTML = '';
   const result = await run(logEl, (tnc) => readSettings(tnc, Number($('#baud').value)));
-  if (result) applyValues(result, 'the TNC');
+  if (result) applyValues(result, t('ld.tnc'));
 });
 
 async function downloadBackup(logEl) {
@@ -681,7 +686,7 @@ async function downloadBackup(logEl) {
   const a = Object.assign(document.createElement('a'), { href: url, download: result.filename });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  log(`Saved ${result.filename}`, 'ok');
+  log(t('bk.saved', { file: result.filename }), 'ok');
   state.backedUp = true;
   return true;
 }
@@ -709,17 +714,14 @@ function renderRestore() {
   if (!r) return;
   const { bk } = r;
   const items = [
-    bk.source ? `${r.name}: ${bk.source}${bk.meta.DATE ? `, saved ${bk.meta.DATE}` : ''}`
-      : `${r.name}: no MODEL/VERSION header (a raw DISPLAY capture?)`,
-    `MYCALL ${bk.mycall}, ${bk.baud} baud, INTFACE ${bk.intface}, ${Object.keys(bk.wanted).length} settings`,
+    bk.source ? t('rs.i.file', { name: r.name, source: bk.source, date: bk.meta.DATE ? t('rs.i.saved', { date: bk.meta.DATE }) : '' })
+      : t('rs.i.raw', { name: r.name }),
+    t('rs.i.summary', { call: bk.mycall, baud: bk.baud, intface: bk.intface, n: Object.keys(bk.wanted).length }),
   ];
-  if (bk.secret) items.push('Holds a remote control password (RTEXT); it is restored but never shown.');
-  if (bk.intface === 'KISS') {
-    items.push('Ends in KISS mode: after the restore the TNC no longer answers commands. Use "Exit KISS" in the '
-      + 'terminal to get the prompt back.');
-  }
-  if (bk.newuser) items.push('Saved in NEWUSER mode: it holds only a few settings.');
-  if (bk.baud !== Number($('#baud').value)) items.push(`The computer will talk to the TNC at ${bk.baud} baud afterwards.`);
+  if (bk.secret) items.push(t('rs.i.secret'));
+  if (bk.intface === 'KISS') items.push(t('rs.i.kiss'));
+  if (bk.newuser) items.push(t('rs.i.newuser'));
+  if (bk.baud !== Number($('#baud').value)) items.push(t('rs.i.baud', { baud: bk.baud }));
   $('#restore-summary').innerHTML = '';
   for (const text of items) {
     const li = document.createElement('li');
@@ -729,14 +731,14 @@ function renderRestore() {
   const force = restoreNeedsForce();
   $('#restore-force-wrap').hidden = !force;
   $('#restore-force-text').textContent = bk.source
-    ? `Restore anyway: the backup is from ${bk.source}, the TNC runs ${state.fw}. Settings this firmware lacks are skipped.`
-    : 'Restore anyway: the file does not say which firmware it came from.';
+    ? t('rs.force', { source: bk.source, fw: state.fw })
+    : t('rs.force.nosource');
   const fw = state.fw?.params ? state.fw : null;
   const p = restorePlan(bk, fw);
   $('#restore-cmds').textContent = [
-    '# only the settings that differ from the factory defaults are sent',
+    `# ${t('rs.c.only')}`,
     ...p.cmds.map(mask),
-    ...p.skipped.map((k) => `# skipped, not in firmware ${fw.version}: ${k}`),
+    ...p.skipped.map((k) => `# ${t('rs.c.skipped', { version: fw.version, key: k })}`),
     ...p.problems.map((m) => `# ${m}`),
   ].join('\n');
   updateButtons();
@@ -752,7 +754,7 @@ $('#restore-file').addEventListener('change', async (e) => {
       state.restore = { name: file.name, text, bk: readBackup(text) };
     } catch (err) {
       if (!(err instanceof ConfigError)) throw err;
-      log(`Error: ${file.name}: ${err.message}`, 'err');
+      log(t('log.error', { msg: `${file.name}: ${err.message}` }), 'err');
     }
   }
   $('#restore-force').checked = false;
@@ -771,21 +773,21 @@ $('#restore-backup').addEventListener('click', async () => {
 
 $('#restore-go').addEventListener('click', async () => {
   const { bk, name } = state.restore;
-  if (!confirm(`Factory-reset the TNC and load ${name} (${bk.mycall})?`)) return;
+  if (!confirm(t('rs.confirm', { name, call: bk.mycall }))) return;
   const result = await run($('#tools-log'), (tnc) => restore(tnc, bk, { force: $('#restore-force').checked }));
   if (!result) return;
   state.fw = result.fw;
   $('#baud').value = String(bk.baud);
   showNewuser(false);
-  setStatus(`${result.fw} at ${bk.baud} baud · MYCALL ${bk.mycall}`
+  setStatus(() => t('st.found', { fw: result.fw, baud: bk.baud, call: bk.mycall })
     + (bk.intface !== 'TERMINAL' ? ` · INTFACE ${bk.intface}` : ''), 'ok');
-  log(`Restored ${result.sent.length} settings that differ from the factory defaults.`, 'ok');
-  if (result.skipped.length) log(`Skipped, not in firmware ${result.fw.version}: ${result.skipped.join(', ')}`, 'err');
-  for (const f of result.failed) log(`Not restored: ${f}`, 'err');
+  log(t('rs.done', { n: result.sent.length }), 'ok');
+  if (result.skipped.length) log(t('rs.skipped', { version: result.fw.version, list: result.skipped.join(', ') }), 'err');
+  for (const f of result.failed) log(t('rs.failed', { f }), 'err');
   if (result.differ.length) {
-    log(`Read back different from the file: ${result.differ.join(', ')}`, 'err');
+    log(t('rs.differ', { list: result.differ.join(', ') }), 'err');
   } else if (!result.failed.length) {
-    log('Read back: the TNC shows every restored setting as in the file.', 'ok');
+    log(t('rs.same'), 'ok');
   }
   renderRestore();
   render();
@@ -802,17 +804,16 @@ $('#restore-wizard').addEventListener('click', () => {
 // --- remote control ---------------------------------------------------------------------------
 
 function passwordHelp(pw) {
-  if (!pw) return 'Up to 127 printable characters. Never saved by this page and never shown.';
-  return `${pw.length} characters.` + (weakPassword(pw) ? ' Short: every login sends some of its characters in '
-    + 'the clear (amateur radio may not be encrypted). 40 or more random characters is much safer.' : '');
+  if (!pw) return t('pw.help');
+  return t('pw.len', { n: pw.length }) + (weakPassword(pw) ? ` ${t('pw.weak')}` : '');
 }
 
 $('#rc-pass').addEventListener('input', () => { $('#rc-help').textContent = passwordHelp($('#rc-pass').value); });
 
 function showRemote({ remote, passLength }) {
   $('#rc-out').textContent = remote
-    ? `Remote control on: MYREMOTE ${remote}\nRTEXT ${passLength ? `set (${passLength} characters)` : 'empty!'}`
-    : 'Remote control off (no MYREMOTE)';
+    ? t('rc.state.on', { call: remote, pass: passLength ? t('rc.state.set', { n: passLength }) : t('rc.state.empty') })
+    : t('rc.state.off');
   if (remote) $('#rc-call').value = remote;
 }
 
@@ -826,24 +827,24 @@ $('#rc-read').addEventListener('click', async () => {
 
 $('#rc-set').addEventListener('click', async () => {
   const r = await run($('#tools-log'), (tnc) => {
-    const call = checkCall($('#rc-call').value, 'remote callsign');
+    const call = checkCall($('#rc-call').value, t('w.remoteCall'));
     const pass = checkPassword($('#rc-pass').value);
-    if (pass !== $('#rc-pass2').value) throw new ConfigError('the two passwords differ');
+    if (pass !== $('#rc-pass2').value) throw new ConfigError(t('e.pass.differ'));
     return remoteControl(tnc, call, pass, Number($('#baud').value));
   });
   if (!r) return;
   $('#rc-pass').value = '';
   $('#rc-pass2').value = '';
   showRemote(r);
-  log(`Remote control set: ${r.remote}.`, 'ok');
+  log(t('rc.done', { call: r.remote }), 'ok');
 });
 
 $('#rc-off').addEventListener('click', async () => {
-  if (!confirm('Disable remote control (clear MYREMOTE and RTEXT)?')) return;
+  if (!confirm(t('rc.confirm.off'))) return;
   const r = await run($('#tools-log'), (tnc) => remoteControl(tnc, 'off', null, Number($('#baud').value)));
   if (r) {
     showRemote(r);
-    log('Remote control disabled.', 'ok');
+    log(t('rc.disabled'), 'ok');
   }
 });
 
@@ -853,27 +854,30 @@ $('#do-backup').addEventListener('click', () => downloadBackup($('#tools-log')))
 
 $('#tx-beacon').addEventListener('click', async () => {
   const n = Number($('#tx-slot').value);
-  if (!confirm(`Key the transmitter now and send beacon ${n} as stored on the TNC?`)) return;
+  if (!confirm(t('tx.confirm', { n }))) return;
   const ok = await run($('#tools-log'), async (tnc) => {
     await transmitBeacon(tnc, Number($('#baud').value), n);
     return true;
   });
-  if (ok) log('Check aprs.fi or a nearby station to see if it was received.', 'ok');
+  if (ok) log(t('tx.check'), 'ok');
 });
 
 const utc = () => $('#clock-utc').checked;
 
 function fmtOffset(off) {
-  if (off === null) return 'unknown (clock not set or not readable)';
-  if (Math.abs(off) < 1.5) return 'in sync (within 1 s)';
-  return `${off > 0 ? '+' : ''}${Math.round(off)} s (${off > 0 ? 'ahead' : 'behind'})`;
+  if (off === null) return t('clk.unknown');
+  if (Math.abs(off) < 1.5) return t('clk.sync');
+  return t('clk.offset.s', { s: `${off > 0 ? '+' : ''}${Math.round(off)}`, dir: t(off > 0 ? 'clk.ahead' : 'clk.behind') });
 }
 
 async function showClock(prefix = '') {
   const [raw, off] = await readClock(state.tnc, utc());
   const now = new Date();
   const host = utc() ? `${now.toISOString().slice(0, 19).replace('T', ' ')} UTC` : now.toLocaleString();
-  $('#clock-out').textContent = `${prefix}TNC clock:      ${raw}\nThis computer:  ${host}\nOffset:         ${fmtOffset(off)}`;
+  const labels = [t('clk.tnc'), t('clk.host'), t('clk.offset')];
+  const w = Math.max(...labels.map((l) => l.length)) + 2;
+  const [a, b, c] = labels.map((l) => l.padEnd(w));
+  $('#clock-out').textContent = `${prefix}${a}${raw}\n${b}${host}\n${c}${fmtOffset(off)}`;
   return off;
 }
 
@@ -885,8 +889,8 @@ $('#clock-read').addEventListener('click', () => run($('#tools-log'), async (tnc
 $('#clock-set').addEventListener('click', () => run($('#tools-log'), async (tnc) => {
   await tnc.find(Number($('#baud').value));
   await sendClock(tnc, utc());
-  const off = await showClock('Set. ');
-  if (off === null || Math.abs(off) >= 2) throw new TNCError('the TNC clock does not match after setting it');
+  const off = await showClock(`${t('clk.done')} `);
+  if (off === null || Math.abs(off) >= 2) throw new TNCError(t('clk.mismatch'));
 }));
 
 $('#show').addEventListener('click', () => run($('#tools-log'), async (tnc) => {
@@ -944,7 +948,7 @@ function noteHeard(call, path) {
   for (const [c, h] of rows) {
     const tr = document.createElement('tr');
     // A zero-width space after each comma: long paths wrap between hops only
-    for (const v of [c, h.count, h.time.toLocaleTimeString(), (h.path || 'direct').replaceAll(',', ',\u200b')]) {
+    for (const v of [c, h.count, h.time.toLocaleTimeString(), (h.path || t('heard.direct')).replaceAll(',', ',\u200b')]) {
       const td = document.createElement('td');
       td.textContent = v;
       tr.append(td);
@@ -987,5 +991,31 @@ if (!('serial' in navigator)) {
   $('#connect').disabled = true;
 }
 
+// --- language ------------------------------------------------------------------------------
+
+function showLang() {
+  translatePage();
+  $$('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === getLang())));
+  $('#rc-help').textContent = passwordHelp($('#rc-pass').value);
+  setStatus(state.status.text, state.status.cls);
+}
+
+$$('[data-lang]').forEach((b) => b.addEventListener('click', () => {
+  setLang(b.dataset.lang, { save: true });
+  // A ?lang= in the address would win over the choice on the next visit
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('lang')) {
+    url.searchParams.set('lang', getLang());
+    history.replaceState(null, '', url);
+  }
+  resetPicker();
+  showLang();
+  render();
+  renderRestore();
+}));
+
+setLang(initialLang());
+state.status = { text: () => t('st.off'), cls: '' };
+showLang();
 load();
 showStep(1);

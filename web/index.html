@@ -11,40 +11,43 @@
 <body>
 <header class="top">
   <div class="brand">
-    <h1>KPC-3 Plus web setup</h1>
-    <p>Set up a Kantronics KPC-3 Plus as an APRS digipeater, a packet digipeater or a mailbox, straight from the browser.</p>
+    <h1 data-i18n="h.title">KPC-3 Plus web setup</h1>
+    <p data-i18n="h.lead">Set up a Kantronics KPC-3 Plus as an APRS digipeater, a packet digipeater or a mailbox, straight from the browser.</p>
   </div>
   <div class="conn">
-    <label>Baud
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="en" lang="en" title="English">EN</button><button type="button" data-lang="es" lang="es" title="Español">ES</button>
+    </div>
+    <label><span data-i18n="h.baud">Baud</span>
       <select id="baud">
         <option>9600</option><option>19200</option><option>4800</option><option>2400</option><option>1200</option><option>300</option>
       </select>
     </label>
-    <button id="connect" class="primary">Connect TNC</button>
-    <button id="disconnect" hidden>Disconnect</button>
-    <div id="status" class="status">Not connected</div>
+    <button id="connect" class="primary" data-i18n="h.connect">Connect TNC</button>
+    <button id="disconnect" hidden data-i18n="h.disconnect">Disconnect</button>
+    <div id="status" class="status"></div>
   </div>
 </header>
 
-<div id="unsupported" class="banner warn" hidden>
+<div id="unsupported" class="banner warn" hidden data-i18n="h.unsupported">
   This browser has no Web Serial. Use Chrome, Edge or Opera on a desktop computer. You can still fill in the
   form and see the commands it would send.
 </div>
 
 <div id="newuser" class="banner warn" hidden>
-  <strong>The TNC is in NEWUSER mode.</strong> That is its factory state, after a reset to defaults or a
+  <span data-i18n="nu.text"><strong>The TNC is in NEWUSER mode.</strong> That is its factory state, after a reset to defaults or a
   cold start (for example a flat coin cell): <code>DISPLAY</code> shows only a few settings and some commands
   are refused. A full setup or a restore deals with it by itself. To read the settings, make a backup or use
   the terminal, switch it to TERMINAL mode first (<code>INTFACE TERMINAL</code> and a reset; nothing else
-  changes).
-  <div class="row"><button type="button" id="to-terminal" class="primary">Switch to TERMINAL mode</button></div>
+  changes).</span>
+  <div class="row"><button type="button" id="to-terminal" class="primary" data-i18n="nu.button">Switch to TERMINAL mode</button></div>
   <pre id="newuser-log" class="mono log"></pre>
 </div>
 
 <nav class="tabs" role="tablist">
-  <button role="tab" data-tab="setup" aria-selected="true">Setup</button>
-  <button role="tab" data-tab="terminal">Terminal and monitor</button>
-  <button role="tab" data-tab="tools">Backup, clock and beacon</button>
+  <button role="tab" data-tab="setup" aria-selected="true" data-i18n="tab.setup">Setup</button>
+  <button role="tab" data-tab="terminal" data-i18n="tab.terminal">Terminal and monitor</button>
+  <button role="tab" data-tab="tools" data-i18n="tab.tools">Backup, clock and beacon</button>
 </nav>
 
 <main>
@@ -52,120 +55,120 @@
   <section id="tab-setup" class="tab">
     <div class="steps-bar">
       <ol class="steps">
-        <li><button data-step="1" class="on">1 · Type</button></li>
-        <li><button data-step="2">2 · Station</button></li>
-        <li><button data-step="3">3 · Beacons</button></li>
-        <li><button data-step="4">4 · Review and apply</button></li>
+        <li><button data-step="1" class="on" data-i18n="step.1">1 · Type</button></li>
+        <li><button data-step="2" data-i18n="step.2">2 · Station</button></li>
+        <li><button data-step="3" data-i18n="step.3">3 · Beacons</button></li>
+        <li><button data-step="4" data-i18n="step.4">4 · Review and apply</button></li>
       </ol>
-      <button type="button" id="load-tnc" title="Read the TNC's current settings into the form. Changes nothing on the TNC.">Read settings from TNC</button>
+      <button type="button" id="load-tnc" data-i18n="step.load" data-i18n-title="step.load.title" title="Read the TNC's current settings into the form. Changes nothing on the TNC.">Read settings from TNC</button>
     </div>
 
     <div class="setup-grid">
       <form id="form" autocomplete="off" novalidate>
         <div class="step" data-step="1">
-          <h2>What should the TNC do?</h2>
+          <h2 data-i18n="s1.title">What should the TNC do?</h2>
           <div class="cards">
             <label class="card">
               <input type="radio" name="mode" value="fillin" checked>
-              <strong>Fill-in (WIDE1-1)</strong>
-              <span>A home or low-level digi that fills holes in coverage. Answers only <code>WIDE1-1</code>,
+              <strong data-i18n="mode.fillin.title">Fill-in (WIDE1-1)</strong>
+              <span data-i18n="mode.fillin.text">A home or low-level digi that fills holes in coverage. Answers only <code>WIDE1-1</code>,
                 waits <code>DWAIT</code> before repeating so the high sites go first, no plain digipeating.</span>
             </label>
             <label class="card">
               <input type="radio" name="mode" value="wide">
-              <strong>Wide coverage (high site)</strong>
-              <span>Mountaintop or tower. Answers <code>WIDE1-1</code> and <code>WIDEn-N</code> with callsign
+              <strong data-i18n="mode.wide.title">Wide coverage (high site)</strong>
+              <span data-i18n="mode.wide.text">Mountaintop or tower. Answers <code>WIDE1-1</code> and <code>WIDEn-N</code> with callsign
                 tracing, repeats at once, and traps long paths such as <code>WIDE3-3</code> to one hop.</span>
             </label>
             <label class="card">
               <input type="radio" name="mode" value="digi">
-              <strong>Packet digipeater (no APRS)</strong>
-              <span>Plain AX.25 repeater: relays any frame addressed through its callsign or alias, connected
+              <strong data-i18n="mode.digi.title">Packet digipeater (no APRS)</strong>
+              <span data-i18n="mode.digi.text">Plain AX.25 repeater: relays any frame addressed through its callsign or alias, connected
                 mode too, e.g. to reach a Winlink gateway. No WIDE1-1, no beacon.</span>
             </label>
             <label class="card">
               <input type="radio" name="mode" value="pbbs">
-              <strong>Personal mailbox (PBBS)</strong>
-              <span>A mailbox stations connect to over the air to leave and read messages, kept in the
+              <strong data-i18n="mode.pbbs.title">Personal mailbox (PBBS)</strong>
+              <span data-i18n="mode.pbbs.text">A mailbox stations connect to over the air to leave and read messages, kept in the
                 battery-backed memory. Has its own callsign.</span>
             </label>
             <label class="card">
               <input type="radio" name="mode" value="kiss">
-              <strong>KISS TNC</strong>
-              <span>A plain modem for software on a computer: Dire Wolf, APRX, Xastir, <code>kissattach</code>,
+              <strong data-i18n="mode.kiss.title">KISS TNC</strong>
+              <span data-i18n="mode.kiss.text">A plain modem for software on a computer: Dire Wolf, APRX, Xastir, <code>kissattach</code>,
                 Winlink clients. The TNC does nothing on its own.</span>
             </label>
           </div>
         </div>
 
         <div class="step" data-step="2" hidden>
-          <h2>Station</h2>
+          <h2 data-i18n="s2.title">Station</h2>
           <div class="fields">
-            <label>Callsign (MYCALL)
+            <label><span data-i18n="f.call">Callsign (MYCALL)</span>
               <input name="call" placeholder="N0CALL-10" maxlength="9" class="upper">
-              <small id="call-help">The TNC's callsign with SSID.</small>
+              <small id="call-help"></small>
             </label>
-            <label data-mode="wide digi">Alias (MYALIAS)
-              <input name="alias" placeholder="e.g. CITY, empty for none" maxlength="9" class="upper">
-              <small>A second name stations can route through, e.g. a place name.</small>
+            <label data-mode="wide digi"><span data-i18n="f.alias">Alias (MYALIAS)</span>
+              <input name="alias" placeholder="e.g. CITY, empty for none" data-i18n-ph="f.alias.ph" maxlength="9" class="upper">
+              <small data-i18n="f.alias.help">A second name stations can route through, e.g. a place name.</small>
             </label>
-            <label data-mode="wide">Trap paths
+            <label data-mode="wide"><span data-i18n="f.traps">Trap paths</span>
               <input name="traps" placeholder="WIDE3-3,WIDE3-2" class="upper">
-              <small>Up to 3, comma separated. Repeated once and marked used, so they cannot flood the area.</small>
+              <small data-i18n="f.traps.help">Up to 3, comma separated. Repeated once and marked used, so they cannot flood the area.</small>
             </label>
-            <label data-mode="fillin wide">DWAIT (ms)
+            <label data-mode="fillin wide"><span data-i18n="f.dwait">DWAIT (ms)</span>
               <input name="dwaitMs" type="number" min="0" max="2550" step="10">
-              <small><span data-mode="fillin">A fill-in can wait a little (e.g. 100-300 ms) to let high sites answer first.</span>
-                <span data-mode="wide">0 for a high site.</span></small>
+              <small><span data-mode="fillin" data-i18n="f.dwait.fillin">A fill-in can wait a little (e.g. 100-300 ms) to let high sites answer first.</span>
+                <span data-mode="wide" data-i18n="f.dwait.wide">0 for a high site.</span></small>
             </label>
-            <label data-mode="fillin wide">Duplicate window, UIDUPE (s)
+            <label data-mode="fillin wide"><span data-i18n="f.uidupe">Duplicate window, UIDUPE (s)</span>
               <input name="uidupe" type="number" min="0" max="255">
-              <small>Firmware 9.x only. Drops repeats of the same packet within this time. 0 is off.</small>
+              <small data-i18n="f.uidupe.help">Firmware 9.x only. Drops repeats of the same packet within this time. 0 is off.</small>
             </label>
-            <label data-mode="pbbs">PBBS callsign (MYPBBS)
+            <label data-mode="pbbs"><span data-i18n="f.pbbsCall">PBBS callsign (MYPBBS)</span>
               <input name="pbbsCall" maxlength="9" class="upper">
-              <small>What stations connect to. Empty: MYCALL with the next SSID.</small>
+              <small data-i18n="f.pbbsCall.help">What stations connect to. Empty: MYCALL with the next SSID.</small>
             </label>
-            <label data-mode="pbbs">PBBS memory (KB)
+            <label data-mode="pbbs"><span data-i18n="f.pbbsSize">PBBS memory (KB)</span>
               <input name="pbbsSize" type="number" min="1" max="1024">
-              <small>Battery-backed RAM for messages. The factory default is 100 on 8.3, 480 on 9.1.</small>
+              <small data-i18n="f.pbbsSize.help">Battery-backed RAM for messages. The factory default is 100 on 8.3, 480 on 9.1.</small>
             </label>
-            <label data-mode="pbbs">Users at once (PBUSERS)
-              <input name="pbbsUsers" type="number" min="1" max="10" placeholder="firmware default (1)">
-              <small>Firmware 9.x only.</small>
+            <label data-mode="pbbs"><span data-i18n="f.pbbsUsers">Users at once (PBUSERS)</span>
+              <input name="pbbsUsers" type="number" min="1" max="10" placeholder="firmware default (1)" data-i18n-ph="f.pbbsUsers.ph">
+              <small data-i18n="f.fw9">Firmware 9.x only.</small>
             </label>
-            <label data-mode="pbbs" class="wide">Greeting (PTEXT)
+            <label data-mode="pbbs" class="wide"><span data-i18n="f.ptext">Greeting (PTEXT)</span>
               <input name="ptext" maxlength="127">
               <small id="ptext-help"></small>
             </label>
-            <label>Carrier detect (CD)
+            <label><span data-i18n="f.cd">Carrier detect (CD)</span>
               <select name="cd">
-                <option value="software">Software (decodes the audio, recommended)</option>
-                <option value="internal">Internal (squelch on the data audio)</option>
-                <option value="external">External (radio's squelch line)</option>
+                <option value="software" data-i18n="f.cd.software">Software (decodes the audio, recommended)</option>
+                <option value="internal" data-i18n="f.cd.internal">Internal (squelch on the data audio)</option>
+                <option value="external" data-i18n="f.cd.external">External (radio's squelch line)</option>
               </select>
             </label>
-            <label>TXDELAY (10 ms units)
-              <input name="txdelay" type="number" min="0" max="120" placeholder="firmware default (30)">
-              <small>Time between PTT and data. Leave empty for the firmware default.</small>
+            <label><span data-i18n="f.txdelay">TXDELAY (10 ms units)</span>
+              <input name="txdelay" type="number" min="0" max="120" placeholder="firmware default (30)" data-i18n-ph="f.txdelay.ph">
+              <small data-i18n="f.txdelay.help">Time between PTT and data. Leave empty for the firmware default.</small>
             </label>
             <fieldset class="wide remote" data-mode="fillin wide digi pbbs">
-              <legend>Remote control (optional)</legend>
+              <legend data-i18n="f.remote">Remote control (optional)</legend>
               <label class="check"><input type="checkbox" name="remoteOn">
-                <span>Allow remote control: a station that connects to the remote callsign and answers the
+                <span data-i18n="f.remote.on">Allow remote control: a station that connects to the remote callsign and answers the
                   password challenge gets the command prompt over the air.</span></label>
               <div class="fields" id="remote-fields">
-                <label>Remote callsign (MYREMOTE)
+                <label><span data-i18n="f.remoteCall">Remote callsign (MYREMOTE)</span>
                   <input name="remoteCall" class="upper" maxlength="9" placeholder="N0CALL-8">
-                  <small>One the TNC does not use otherwise, e.g. SSID -8.</small>
+                  <small data-i18n="f.remoteCall.help">One the TNC does not use otherwise, e.g. SSID -8.</small>
                 </label>
-                <label>Password (RTEXT)
+                <label><span data-i18n="f.remotePass">Password (RTEXT)</span>
                   <input name="remotePass" type="password" maxlength="127" autocomplete="new-password">
                   <small id="remote-pass-help"></small>
                 </label>
-                <label>Repeat the password
+                <label><span data-i18n="f.pass2">Repeat the password</span>
                   <input name="remotePass2" type="password" maxlength="127" autocomplete="new-password">
-                  <small>Never saved by this page and never shown.</small>
+                  <small data-i18n="f.pass.never">Never saved by this page and never shown.</small>
                 </label>
               </div>
             </fieldset>
@@ -173,50 +176,50 @@
         </div>
 
         <div class="step" data-step="3" hidden>
-          <h2>Beacons</h2>
-          <p data-mode="digi pbbs kiss" class="muted">Beacons are for the APRS digipeaters (fill-in and wide
+          <h2 data-i18n="s3.title">Beacons</h2>
+          <p data-mode="digi pbbs kiss" class="muted" data-i18n="s3.none">Beacons are for the APRS digipeaters (fill-in and wide
             coverage). This setup sends none: go on to the review.</p>
           <div data-mode="fillin wide">
-          <p class="muted">The TNC has four beacon slots (<code>LT 1</code> to <code>LT 4</code>), each with its own
+          <p class="muted" data-i18n="s3.intro">The TNC has four beacon slots (<code>LT 1</code> to <code>LT 4</code>), each with its own
             path and interval. Beacon 1 is this station's position. Beacons 2 to 4 can announce a repeater, any
             other place or thing with its own position (an APRS object), or a status text.</p>
           <div class="map-wrap" id="map-wrap">
-            <div id="map" aria-label="Map: click to place the selected beacon"></div>
+            <div id="map" aria-label="Map: click to place the selected beacon" data-i18n-aria="s3.map"></div>
             <div class="map-tools">
-              <label class="inline">Clicking the map places <select id="place-target"></select></label>
-              <button type="button" id="locate">Use my location</button>
+              <label class="inline"><span data-i18n="s3.places">Clicking the map places</span> <select id="place-target"></select></label>
+              <button type="button" id="locate" data-i18n="s3.locate">Use my location</button>
             </div>
           </div>
 
           <fieldset class="slot" data-slot="1">
-            <legend>Beacon 1 · this station</legend>
-            <label class="check"><input type="checkbox" name="beacon"> Send this station's position</label>
+            <legend data-i18n="b1.legend">Beacon 1 · this station</legend>
+            <label class="check"><input type="checkbox" name="beacon"> <span data-i18n="b1.on">Send this station's position</span></label>
             <div id="beacon-fields" class="fields">
-              <label>Latitude
+              <label><span data-i18n="b.lat">Latitude</span>
                 <input name="lat" type="number" step="0.00001" placeholder="-41.13350">
-                <small>Decimal degrees, south negative.</small>
+                <small data-i18n="b.lat.help">Decimal degrees, south negative.</small>
               </label>
-              <label>Longitude
+              <label><span data-i18n="b.lon">Longitude</span>
                 <input name="lon" type="number" step="0.00001" placeholder="-71.31030">
-                <small>Decimal degrees, west negative.</small>
+                <small data-i18n="b.lon.help">Decimal degrees, west negative.</small>
               </label>
-              <div class="label-like">Symbol
+              <div class="label-like"><span data-i18n="b.symbol">Symbol</span>
                 <div class="sym-field"><button type="button" class="sym-btn" data-for="symbol"></button>
                   <input type="hidden" name="symbol"></div>
               </div>
-              <label class="wide">Comment
+              <label class="wide"><span data-i18n="b.comment">Comment</span>
                 <input name="comment" maxlength="100">
-                <small id="comment-help"></small>
+                <small id="comment-help" data-i18n="b1.comment.help">Filled in for the kind of digipeater picked in step 1; change it freely.</small>
               </label>
-              <label>Path
-                <input name="path" class="upper" placeholder="WIDE2-1, empty for direct">
+              <label><span data-i18n="b.path">Path</span>
+                <input name="path" class="upper" placeholder="WIDE2-1, empty for direct" data-i18n-ph="b1.path.ph">
               </label>
-              <label>Interval (minutes)
+              <label><span data-i18n="b.interval">Interval (minutes)</span>
                 <input name="interval" type="number" min="1" max="30">
-                <small>1 to 30. 30 is plenty for a fixed station; 10 or more on a busy channel.</small>
+                <small data-i18n="b1.interval.help">1 to 30. 30 is plenty for a fixed station; 10 or more on a busy channel.</small>
               </label>
               <div class="wide">
-                <span class="label">Beacon as transmitted</span>
+                <span class="label" data-i18n="b.preview">Beacon as transmitted</span>
                 <pre id="beacon-preview" class="mono small"></pre>
               </div>
             </div>
@@ -226,48 +229,48 @@
         </div>
 
         <div class="step" data-step="4" hidden>
-          <h2>Review and apply</h2>
+          <h2 data-i18n="s4.title">Review and apply</h2>
           <ul id="summary" class="summary"></ul>
-          <div data-mode="kiss" class="banner warn">After this setup the TNC speaks KISS: it no longer answers
+          <div data-mode="kiss" class="banner warn" data-i18n="s4.kiss">After this setup the TNC speaks KISS: it no longer answers
             commands, here or in a terminal program. Disconnect and use it from your packet software. To change it
             again, connect here: the page sends the KISS exit (<code>C0 FF C0</code>) first.</div>
           <fieldset class="action">
-            <legend>What to do</legend>
+            <legend data-i18n="s4.what">What to do</legend>
             <label class="check"><input type="radio" name="action" value="full" checked>
-              <span><strong>Full setup.</strong> Factory reset (<code>RESTORE DEFAULT</code>) and configure from
+              <span data-i18n="s4.full"><strong>Full setup.</strong> Factory reset (<code>RESTORE DEFAULT</code>) and configure from
                 scratch. Wipes the current configuration and PBBS messages.</span></label>
             <label class="check" id="action-beacon"><input type="radio" name="action" value="beacon">
-              <span><strong>Update the beacons only.</strong> No reset: sends the four beacon slots (unused ones are
+              <span data-i18n="s4.beacons"><strong>Update the beacons only.</strong> No reset: sends the four beacon slots (unused ones are
                 cleared), everything else stays as it is.</span></label>
           </fieldset>
           <div id="backup-gate" class="gate">
-            <button type="button" id="gate-backup">Download a backup first</button>
+            <button type="button" id="gate-backup" data-i18n="s4.backup">Download a backup first</button>
             <label class="check"><input type="checkbox" id="gate-ok">
-              <span>I have a backup, or I do not need one. Erase the TNC configuration.</span></label>
+              <span data-i18n="s4.gate">I have a backup, or I do not need one. Erase the TNC configuration.</span></label>
           </div>
-          <button type="button" id="apply" class="primary big">Apply to TNC</button>
+          <button type="button" id="apply" class="primary big"></button>
           <div id="errors" class="banner warn" hidden></div>
         </div>
 
         <div class="nav-buttons">
-          <button type="button" id="prev">Back</button>
-          <button type="button" id="next" class="primary">Next</button>
+          <button type="button" id="prev" data-i18n="nav.back">Back</button>
+          <button type="button" id="next" class="primary" data-i18n="nav.next">Next</button>
         </div>
       </form>
 
       <aside class="preview">
         <div class="preview-head">
-          <h3>Commands</h3>
-          <span id="fw-label" class="pill">firmware not detected</span>
+          <h3 data-i18n="p.title">Commands</h3>
+          <span id="fw-label" class="pill"></span>
         </div>
         <pre id="preview" class="mono"></pre>
         <p class="small muted" id="skipped"></p>
-        <button type="button" id="copy" class="small-btn">Copy</button>
+        <button type="button" id="copy" class="small-btn" data-i18n="p.copy">Copy</button>
       </aside>
     </div>
 
     <div id="setup-log-wrap" hidden>
-      <h3>Progress</h3>
+      <h3 data-i18n="p.progress">Progress</h3>
       <pre id="setup-log" class="mono log"></pre>
     </div>
   </section>
@@ -278,27 +281,27 @@
       <div>
         <pre id="term" class="mono term" tabindex="0" aria-live="off"></pre>
         <form id="term-form" class="term-input">
-          <input id="term-line" placeholder="Command, e.g. MHEARD, DISPLAY, LT" autocomplete="off" spellcheck="false">
-          <button class="primary">Send</button>
+          <input id="term-line" placeholder="Command, e.g. MHEARD, DISPLAY, LT" data-i18n-ph="term.ph" autocomplete="off" spellcheck="false">
+          <button class="primary" data-i18n="term.send">Send</button>
         </form>
         <div class="term-tools">
           <button type="button" data-send="\x03">Ctrl-C</button>
-          <button type="button" data-send="\xc0\xff\xc0">Exit KISS</button>
+          <button type="button" data-send="\xc0\xff\xc0" data-i18n="term.kiss">Exit KISS</button>
           <button type="button" data-send="MHEARD\r">MHEARD</button>
           <button type="button" data-send="MONITOR ON\r">MONITOR ON</button>
-          <label class="check"><input type="checkbox" id="term-scroll" checked> Follow</label>
-          <button type="button" id="term-clear">Clear</button>
+          <label class="check"><input type="checkbox" id="term-scroll" checked> <span data-i18n="term.follow">Follow</span></label>
+          <button type="button" id="term-clear" data-i18n="term.clear">Clear</button>
         </div>
-        <p class="small muted">With <code>MONITOR ON</code> the TNC prints every packet it hears at the
+        <p class="small muted" data-i18n="term.help">With <code>MONITOR ON</code> the TNC prints every packet it hears at the
           <code>cmd:</code> prompt. Packets show up here and in the list of heard stations.</p>
       </div>
       <aside>
-        <h3>Heard stations</h3>
+        <h3 data-i18n="heard.title">Heard stations</h3>
         <table class="heard">
-          <thead><tr><th>Station</th><th>Pkts</th><th>Last</th><th>Path</th></tr></thead>
+          <thead><tr><th data-i18n="heard.station">Station</th><th data-i18n="heard.pkts">Pkts</th><th data-i18n="heard.last">Last</th><th data-i18n="heard.path">Path</th></tr></thead>
           <tbody id="heard"></tbody>
         </table>
-        <p class="small muted">A path with <code>*</code> was digipeated, without it the station was heard direct.</p>
+        <p class="small muted" data-i18n="heard.help">A path with <code>*</code> was digipeated, without it the station was heard direct.</p>
       </aside>
     </div>
   </section>
@@ -308,55 +311,55 @@
     <pre id="tools-log" class="mono log" aria-live="polite"></pre>
     <div class="tools">
       <div class="tool">
-        <h3>Transmit beacon now</h3>
-        <p>Sends a beacon stored on the TNC (<code>LT n</code> to <code>LTP n</code>) once, right now, to
+        <h3 data-i18n="tx.title">Transmit beacon now</h3>
+        <p data-i18n="tx.text">Sends a beacon stored on the TNC (<code>LT n</code> to <code>LTP n</code>) once, right now, to
           check that it reaches the network. Nothing in the configuration changes.</p>
-        <label>Beacon <select id="tx-slot">
-          <option value="1">1 · station position</option><option value="2">2</option>
+        <label><span data-i18n="tx.beacon">Beacon</span> <select id="tx-slot">
+          <option value="1" data-i18n="tx.slot1">1 · station position</option><option value="2">2</option>
           <option value="3">3</option><option value="4">4</option></select></label>
-        <button type="button" id="tx-beacon" class="primary">Transmit beacon now</button>
+        <button type="button" id="tx-beacon" class="primary" data-i18n="tx.title">Transmit beacon now</button>
       </div>
       <div class="tool">
-        <h3>Remote control</h3>
-        <p>Lets a station connect to <code>MYREMOTE</code> over the air and, after the <code>RTEXT</code> password
+        <h3 data-i18n="rc.title">Remote control</h3>
+        <p data-i18n="rc.text">Lets a station connect to <code>MYREMOTE</code> over the air and, after the <code>RTEXT</code> password
           challenge, use the command prompt. Changes only these two settings, no reset (the TNC reboots by itself
           when <code>MYREMOTE</code> changes).</p>
-        <button type="button" id="rc-read">Read current state</button>
-        <label>Remote callsign
+        <button type="button" id="rc-read" data-i18n="rc.read">Read current state</button>
+        <label><span data-i18n="rc.call">Remote callsign</span>
           <input id="rc-call" class="upper" maxlength="9" placeholder="N0CALL-8" autocomplete="off">
         </label>
-        <label>Password
+        <label><span data-i18n="rc.pass">Password</span>
           <input id="rc-pass" type="password" maxlength="127" autocomplete="new-password">
         </label>
-        <label>Repeat the password
+        <label><span data-i18n="f.pass2">Repeat the password</span>
           <input id="rc-pass2" type="password" maxlength="127" autocomplete="new-password">
         </label>
-        <small id="rc-help">Never saved by this page and never shown.</small>
+        <small id="rc-help"></small>
         <div class="row">
-          <button type="button" id="rc-set" class="primary">Enable or change</button>
-          <button type="button" id="rc-off">Disable</button>
+          <button type="button" id="rc-set" class="primary" data-i18n="rc.set">Enable or change</button>
+          <button type="button" id="rc-off" data-i18n="rc.off">Disable</button>
         </div>
         <pre id="rc-out" class="mono small"></pre>
       </div>
       <div class="tool">
-        <h3>Backup</h3>
-        <p>Saves the full configuration (<code>DISPLAY</code>) as a text file, the same format as
+        <h3 data-i18n="bk.title">Backup</h3>
+        <p data-i18n="bk.text">Saves the full configuration (<code>DISPLAY</code>) as a text file, the same format as
           <code>kpc3-backup.py</code>. It includes the remote password (<code>RTEXT</code>) if one is set: keep it private.</p>
-        <button type="button" id="do-backup">Download backup</button>
+        <button type="button" id="do-backup" data-i18n="bk.button">Download backup</button>
       </div>
       <div class="tool">
-        <h3>Clock</h3>
-        <p>The TNC has no time zone and keeps the time it is given. Make sure this computer's clock is right.</p>
-        <label class="check"><input type="checkbox" id="clock-utc"> Use UTC</label>
+        <h3 data-i18n="clk.title">Clock</h3>
+        <p data-i18n="clk.text">The TNC has no time zone and keeps the time it is given. Make sure this computer's clock is right.</p>
+        <label class="check"><input type="checkbox" id="clock-utc"> <span data-i18n="clk.utc">Use UTC</span></label>
         <div class="row">
-          <button type="button" id="clock-read">Read clock</button>
-          <button type="button" id="clock-set">Set from this computer</button>
+          <button type="button" id="clock-read" data-i18n="clk.read">Read clock</button>
+          <button type="button" id="clock-set" data-i18n="clk.set">Set from this computer</button>
         </div>
         <pre id="clock-out" class="mono small"></pre>
       </div>
       <div class="tool wide">
-        <h3>Restore a backup</h3>
-        <p>Loads a backup file (from this page or <code>kpc3-backup.py</code>) into the TNC: factory reset at the
+        <h3 data-i18n="rs.title">Restore a backup</h3>
+        <p data-i18n="rs.text">Loads a backup file (from this page or <code>kpc3-backup.py</code>) into the TNC: factory reset at the
           backup's baud rate, then only the settings that differ from the factory defaults; <code>XMITOK</code>,
           <code>ABAUD</code> and <code>INTFACE</code> last. Afterwards the page reads the configuration back and
           lists anything the TNC does not show as in the file. PBBS messages are erased.</p>
@@ -366,30 +369,30 @@
           <label class="check" id="restore-force-wrap" hidden><input type="checkbox" id="restore-force">
             <span id="restore-force-text"></span></label>
           <details>
-            <summary>Commands in the file</summary>
+            <summary data-i18n="rs.cmds">Commands in the file</summary>
             <pre id="restore-cmds" class="mono log"></pre>
           </details>
           <div class="gate">
-            <button type="button" id="restore-backup">Download a backup of the TNC first</button>
+            <button type="button" id="restore-backup" data-i18n="rs.backup">Download a backup of the TNC first</button>
             <label class="check"><input type="checkbox" id="restore-ok">
-              <span>I have a backup of the current setup, or I do not need one. Erase the TNC configuration.</span></label>
+              <span data-i18n="rs.gate">I have a backup of the current setup, or I do not need one. Erase the TNC configuration.</span></label>
           </div>
           <div class="row">
-            <button type="button" id="restore-go" class="primary">Restore to TNC</button>
-            <button type="button" id="restore-wizard">Open in the setup wizard</button>
+            <button type="button" id="restore-go" class="primary" data-i18n="rs.go">Restore to TNC</button>
+            <button type="button" id="restore-wizard" data-i18n="rs.wizard">Open in the setup wizard</button>
           </div>
         </div>
       </div>
       <div class="tool wide">
-        <h3>Current configuration</h3>
-        <button type="button" id="show">Read configuration</button>
+        <h3 data-i18n="cfg.title">Current configuration</h3>
+        <button type="button" id="show" data-i18n="cfg.read">Read configuration</button>
         <pre id="show-out" class="mono log"></pre>
       </div>
     </div>
   </section>
 </main>
 
-<footer>
+<footer data-i18n="foot">
   Part of <a href="https://github.com/edufortes/kpc3-tools">kpc3-tools</a>. Works in Chrome, Edge and Opera on desktop
   (Web Serial). Nothing leaves your computer except map tiles.
   APRS symbols: <a href="https://github.com/hessu/aprs-symbols">aprs.fi symbol set</a> by OH7LZB and contributors.

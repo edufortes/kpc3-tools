@@ -1,5 +1,7 @@
 # KPC-3 Plus web setup
 
+*[Leer en español](README.es.md)*
+
 A web page that talks to a **Kantronics KPC-3 Plus** TNC over its serial port,
 straight from the browser (Web Serial API). It sets the TNC up as an APRS
 digipeater, a plain packet digipeater, a personal mailbox (PBBS) or a KISS
@@ -14,6 +16,7 @@ here too. Plain HTML, CSS and JavaScript modules: no framework, no build step.
 ![The setup wizard, connected to a TNC](docs/screenshots/setup-type.png)
 
 - [Quick start](#quick-start)
+- [Language](#language)
 - [Requirements](#requirements)
 - [Connecting](#connecting)
 - [Setup wizard](#setup-wizard)
@@ -44,6 +47,18 @@ the serial port.
 
 Opening `index.html` as a `file://` URL does not work: JavaScript modules and
 Web Serial need a web server (`localhost` or HTTPS).
+
+## Language
+
+The page speaks **English and Spanish**. It starts in the browser's language
+and the **EN / ES** switch at the top changes it at once, without losing what
+is in the form; the choice is kept for the next visit. A link can set it:
+<https://edufortes.github.io/kpc3-tools/?lang=es>.
+
+The commands, the TNC's answers and the beacon texts stay as they are: they go
+to the TNC and over the air. The default beacon comments (`WIDE1-1 Fill-in
+Digi`, `Wide-area Digi`) and the PBBS greeting stay in English too; change them
+freely.
 
 ## Requirements
 
@@ -432,9 +447,10 @@ password hidden.
 | `js/kpc3.js` | Firmware parameter lists, `DISPLAY` parsing, APRS coordinates, form validation, the commands of every mode, reading a configuration back into the form, the restore translation (from `kpc3lib.py`, `kpc3-setup.py`, `kpc3-backup.py`) |
 | `js/tnc.js` | The serial line and the TNC protocol (find, autobaud, commands, reset, factory reset, NEWUSER), and the operations: setup, beacon only, transmit beacon, remote control, backup, restore, clock |
 | `js/app.js` | The user interface: wizard, map, terminal, monitor, tools |
+| `js/i18n.js`, `js/lang/` | The language switch and the texts: `en.js` holds what the code builds (the fixed English text is in `index.html`), `es.js` holds everything in Spanish |
 | `js/symbols.js`, `img/` | APRS symbol images ([aprs.fi symbol set](https://github.com/hessu/aprs-symbols)) and the symbol picker |
 | `tests/` | Node tests and `fake-tnc.mjs`, a simulated TNC |
-| `tools/screenshots.mjs` | Regenerates `docs/screenshots/` |
+| `tools/screenshots.mjs` | Regenerates `docs/screenshots/` (and `es/`, in Spanish) |
 
 A few details of the serial side:
 
@@ -450,6 +466,13 @@ A few details of the serial side:
 
 When a setting changes in the Python tools, change it in `js/kpc3.js` too: the
 two are kept in step by hand.
+
+Text on the page comes in two kinds. Fixed text is written in English in
+`index.html` (or in markup the code builds) with a key, `data-i18n="key"` for
+the content, `data-i18n-ph`, `data-i18n-title` and `data-i18n-aria` for
+attributes; its Spanish goes in `js/lang/es.js`. Text the code builds goes
+through `t('key', {values})`, with the English in `js/lang/en.js` and the
+Spanish in `es.js`. The tests fail if a key is missing in either language.
 
 ## Tests
 
@@ -469,7 +492,8 @@ password never in the log); a backup, restore onto another TNC and second
 backup giving the same file; a restore refused onto another firmware unless
 forced; NEWUSER mode and the callsign prompt; and the pure functions (settings
 of every mode, validation, APRS coordinates, `DISPLAY` parsing, restore
-translation).
+translation). A test also checks the two languages: every key the page and the
+code use exists in both, with the same placeholders.
 
 The screenshots come from the same simulator:
 
@@ -503,4 +527,3 @@ other static web server over HTTPS works too; there is nothing to build.
   (`CALL>DEST,PATH: <UI>:`); other `MSTAMP` or `HEADERLN` settings may not be
   recognised.
 - In KISS mode the page has no monitor: it would have to decode KISS frames.
-- English only.

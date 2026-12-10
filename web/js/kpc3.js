@@ -1,6 +1,8 @@
 // Firmware data, DISPLAY parsing and the fill-in / wide settings.
 // A port of kpc3lib.py and kpc3-setup.py: keep the two in step.
 
+import { t } from './i18n.js';
+
 export const BAUDS = [9600, 1200, 19200, 4800, 2400, 300];
 export const KISS_EXIT = '\xc0\xff\xc0';
 // Parameters holding a password: never shown (the TNC echoes the old value too)
@@ -160,12 +162,12 @@ function degMin(value, degDigits) {
 }
 
 export function aprsLat(lat) {
-  if (!(lat >= -90 && lat <= 90)) throw new ConfigError('latitude must be -90 to 90');
+  if (!(lat >= -90 && lat <= 90)) throw new ConfigError(t('e.lat'));
   return degMin(lat, 2) + (lat >= 0 ? 'N' : 'S');
 }
 
 export function aprsLon(lon) {
-  if (!(lon >= -180 && lon <= 180)) throw new ConfigError('longitude must be -180 to 180');
+  if (!(lon >= -180 && lon <= 180)) throw new ConfigError(t('e.lon'));
   return degMin(lon, 3) + (lon >= 0 ? 'E' : 'W');
 }
 
@@ -176,16 +178,16 @@ export class ConfigError extends Error {}
 const CALL_RE = /^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$/;
 const PRINTABLE_RE = /^[\x20-\x7e]*$/;
 
-export function checkCall(value, what = 'callsign') {
+export function checkCall(value, what = t('w.callsign')) {
   const call = String(value ?? '').trim().toUpperCase();
-  if (!CALL_RE.test(call)) throw new ConfigError(`invalid ${what}: ${call || '(empty)'}`);
+  if (!CALL_RE.test(call)) throw new ConfigError(t('e.call', { what, call: call || t('w.empty') }));
   return call;
 }
 
 function intIn(value, lo, hi, what) {
   const n = Number(value);
   if (String(value).trim() === '' || !Number.isInteger(n) || n < lo || n > hi) {
-    throw new ConfigError(`${what} must be a whole number from ${lo} to ${hi}`);
+    throw new ConfigError(t('e.int', { what, lo, hi }));
   }
   return n;
 }
@@ -307,10 +309,10 @@ export const BEACON_MAX = 127; // LT n: a longer text is refused ("Input ignored
 /** Object name: 1 to 9 printable characters, padded to 9 in the packet. */
 function checkObjectName(value) {
   const name = String(value ?? '').trim();
-  if (!name) throw new ConfigError('name is needed');
-  if (name.length > 9) throw new ConfigError('name: at most 9 characters');
+  if (!name) throw new ConfigError(t('e.name.needed'));
+  if (name.length > 9) throw new ConfigError(t('e.name.long'));
   if (!/^[\x20-\x7e]+$/.test(name) || /[*_~]/.test(name)) {
-    throw new ConfigError('name: plain characters only, no * _ or ~');
+    throw new ConfigError(t('e.name.chars'));
   }
   return name;
 }
@@ -333,7 +335,7 @@ export function objectText(name, lat, lon, symbol, comment) {
 const numberIn = (value, lo, hi, what) => {
   const n = Number(value);
   if (String(value).trim() === '' || !Number.isFinite(n) || n < lo || n > hi) {
-    throw new ConfigError(`${what} must be from ${lo} to ${hi}`);
+    throw new ConfigError(t('e.num', { what, lo, hi }));
   }
   return n;
 };
@@ -341,7 +343,7 @@ const numberIn = (value, lo, hi, what) => {
 function checkSymbol(value) {
   const s = String(value ?? '');
   if (s.length !== 2 || !/^[\x21-\x7e]{2}$/.test(s) || !/^[/\\0-9A-Z]/.test(s)) {
-    throw new ConfigError('symbol: table (/ or \\, or an overlay 0-9 A-Z) and code, e.g. /# or 1#');
+    throw new ConfigError(t('e.symbol'));
   }
   return s;
 }
@@ -365,21 +367,21 @@ function validateSlot(o, n, cfg, errors) {
   };
   const comment = String(get('comment') ?? '');
   field('comment', () => {
-    if (!PRINTABLE_RE.test(comment)) throw new ConfigError('plain printable ASCII only');
-    if (kind === 'status' && !comment.trim()) throw new ConfigError('status text is needed');
+    if (!PRINTABLE_RE.test(comment)) throw new ConfigError(t('e.ascii'));
+    if (kind === 'status' && !comment.trim()) throw new ConfigError(t('e.status.needed'));
     if (kind === 'status' && comment.length > STATUS_MAX) {
-      throw new ConfigError(`status text: at most ${STATUS_MAX} characters (${comment.length} now)`);
+      throw new ConfigError(t('e.status.long', { max: STATUS_MAX, n: comment.length }));
     }
     return comment;
   });
   if (kind !== 'status') {
     field('lat', () => {
-      if (String(get('lat')).trim() === '') throw new ConfigError('latitude is needed: click the map');
+      if (String(get('lat')).trim() === '') throw new ConfigError(t('e.lat.map'));
       aprsLat(Number(get('lat')));
       return Number(get('lat'));
     });
     field('lon', () => {
-      if (String(get('lon')).trim() === '') throw new ConfigError('longitude is needed: click the map');
+      if (String(get('lon')).trim() === '') throw new ConfigError(t('e.lon.map'));
       aprsLon(Number(get('lon')));
       return Number(get('lon'));
     });
@@ -387,43 +389,43 @@ function validateSlot(o, n, cfg, errors) {
   }
   if (kind === 'repeater') {
     field('freq', () => {
-      const f = numberIn(get('freq'), 100, 999.995, 'frequency (MHz)');
-      if (Math.abs(f * 1000 - Math.round(f * 1000)) > 1e-6) throw new ConfigError('frequency: at most 3 decimals');
+      const f = numberIn(get('freq'), 100, 999.995, t('w.freq'));
+      if (Math.abs(f * 1000 - Math.round(f * 1000)) > 1e-6) throw new ConfigError(t('e.freq.dec'));
       return f;
     });
     field('toneType', () => {
-      const t = String(get('toneType'));
-      if (!['', 'off', 'T', 'C', 'D'].includes(t)) throw new ConfigError('unknown tone type');
-      return t;
+      const tt = String(get('toneType'));
+      if (!['', 'off', 'T', 'C', 'D'].includes(tt)) throw new ConfigError(t('e.tone.type'));
+      return tt;
     });
     field('tone', () => {
-      const t = String(get('tone') ?? '').trim();
+      const tt = String(get('tone') ?? '').trim();
       if (!['T', 'C', 'D'].includes(slot.toneType)) return null;
-      if (!t) throw new ConfigError('tone is needed (e.g. 88.5 Hz, or DCS 023)');
+      if (!tt) throw new ConfigError(t('e.tone.needed'));
       if (slot.toneType === 'D') {
-        if (!/^[0-7]{3}$/.test(t)) throw new ConfigError('DCS code: 3 octal digits, e.g. 023');
-        return t;
+        if (!/^[0-7]{3}$/.test(tt)) throw new ConfigError(t('e.dcs'));
+        return tt;
       }
-      return String(Math.floor(numberIn(t, 67, 254.1, 'CTCSS tone (Hz)'))).padStart(3, '0');
+      return String(Math.floor(numberIn(tt, 67, 254.1, t('w.ctcss')))).padStart(3, '0');
     });
     field('offset', () => {
       const v = String(get('offset') ?? '').trim();
       if (v === '') return null;
-      const k = numberIn(v, -9990, 9990, 'offset (kHz)');
-      if (!Number.isInteger(k) || k % 10) throw new ConfigError('offset: whole kHz, a multiple of 10');
+      const k = numberIn(v, -9990, 9990, t('w.offset'));
+      if (!Number.isInteger(k) || k % 10) throw new ConfigError(t('e.offset'));
       return k;
     });
-    field('range', () => (String(get('range') ?? '').trim() === '' ? null : intIn(get('range'), 1, 99, 'range (km)')));
+    field('range', () => (String(get('range') ?? '').trim() === '' ? null : intIn(get('range'), 1, 99, t('w.range'))));
     field('name', () => checkObjectName(String(get('name') ?? '').trim() || (slot.freq ? slot.freq.toFixed(3) : '')));
   } else if (kind === 'object') {
     field('name', () => checkObjectName(get('name')));
   }
   field('path', () => {
-    const hops = list(get('path')).map((p) => checkCall(p, 'path hop'));
-    if (hops.length > 8) throw new ConfigError('at most 8 hops');
+    const hops = list(get('path')).map((p) => checkCall(p, t('w.hop')));
+    if (hops.length > 8) throw new ConfigError(t('e.hops'));
     return hops.join(',');
   });
-  field('interval', () => intIn(get('interval'), 1, 30, 'interval (minutes)'));
+  field('interval', () => intIn(get('interval'), 1, 30, t('w.interval')));
   if (Object.keys(errors).some((k) => k.startsWith(`b${n}`))) return null;
 
   if (kind === 'status') {
@@ -431,10 +433,10 @@ function validateSlot(o, n, cfg, errors) {
   } else {
     const parts = kind === 'repeater' ? [repeaterComment(slot), comment.trim()].filter(Boolean).join(' ') : comment;
     slot.text = objectText(slot.name, slot.lat, slot.lon, slot.symbol, parts);
-    if (slot.name === cfg.call) errors[slotKey(n, 'name')] = 'the object name must differ from the callsign';
+    if (slot.name === cfg.call) errors[slotKey(n, 'name')] = t('e.obj.call');
   }
   if (slot.text.length > BEACON_MAX) {
-    errors[slotKey(n, 'comment')] = `beacon too long (${slot.text.length} > ${BEACON_MAX} characters), shorten the comment`;
+    errors[slotKey(n, 'comment')] = t('e.beacon.long', { n: slot.text.length, max: BEACON_MAX });
   }
   return slot;
 }
@@ -443,10 +445,10 @@ function validateSlot(o, n, cfg, errors) {
 
 /** RTEXT rules (kpc3-setup.py check_password). */
 export function checkPassword(pw) {
-  if (!pw || pw !== pw.trim()) throw new ConfigError('password must not be empty or start or end with spaces');
-  if (pw.startsWith('%')) throw new ConfigError('password must not start with % (that clears RTEXT)');
-  if (pw.length > TEXT_MAX) throw new ConfigError(`password too long (${pw.length} > ${TEXT_MAX} characters)`);
-  if (!PRINTABLE_RE.test(pw)) throw new ConfigError('password must be printable ASCII');
+  if (!pw || pw !== pw.trim()) throw new ConfigError(t('e.pass.empty'));
+  if (pw.startsWith('%')) throw new ConfigError(t('e.pass.pct'));
+  if (pw.length > TEXT_MAX) throw new ConfigError(t('e.pass.long', { n: pw.length, max: TEXT_MAX }));
+  if (!PRINTABLE_RE.test(pw)) throw new ConfigError(t('e.pass.ascii'));
   return pw;
 }
 
@@ -456,7 +458,7 @@ export const weakPassword = (pw) => pw.length < 20;
 /** MYREMOTE must not be a callsign the TNC already answers to. taken: {MYCALL: 'N0CALL-10', ...} */
 export function checkRemoteCall(remote, taken) {
   for (const [name, call] of Object.entries(taken)) {
-    if (call && call === remote) throw new ConfigError(`${remote} is already ${name}, pick another SSID`);
+    if (call && call === remote) throw new ConfigError(t('e.remote.taken', { remote, name }));
   }
   return remote;
 }
@@ -488,79 +490,79 @@ export function validate(input) {
   field('call', () => checkCall(o.call));
   field('cd', () => {
     const cd = String(o.cd).toLowerCase();
-    if (!['software', 'internal', 'external'].includes(cd)) throw new ConfigError('unknown carrier detect');
+    if (!['software', 'internal', 'external'].includes(cd)) throw new ConfigError(t('e.cd'));
     return cd;
   });
   field('txdelay', () => (String(o.txdelay).trim() === '' ? null : intIn(o.txdelay, 0, 120, 'TXDELAY')));
   if (MODES[mode].aprs) {
     field('dwait', () => Math.round(intIn(o.dwaitMs, 0, 2550, 'DWAIT (ms)') / 10));
-    field('uidupe', () => intIn(o.uidupe, 0, 255, 'UIDUPE (seconds)'));
+    field('uidupe', () => intIn(o.uidupe, 0, 255, t('w.uidupe')));
   }
   if (mode === 'wide' || mode === 'digi') {
-    field('alias', () => (String(o.alias).trim() ? checkCall(o.alias, 'alias') : null));
+    field('alias', () => (String(o.alias).trim() ? checkCall(o.alias, t('w.alias')) : null));
   }
   if (mode === 'pbbs') {
     field('pbbsCall', () => {
-      const call = String(o.pbbsCall).trim() ? checkCall(o.pbbsCall, 'PBBS callsign')
+      const call = String(o.pbbsCall).trim() ? checkCall(o.pbbsCall, t('w.pbbsCall'))
         : (errors.call ? null : nextSsid(cfg.call));
-      if (call && call === cfg.call) throw new ConfigError('the PBBS callsign must differ from MYCALL');
+      if (call && call === cfg.call) throw new ConfigError(t('e.pbbs.same'));
       return call;
     });
-    field('pbbsSize', () => intIn(o.pbbsSize, 1, 1024, 'PBBS memory (KB)'));
+    field('pbbsSize', () => intIn(o.pbbsSize, 1, 1024, t('w.pbbsSize')));
     field('ptext', () => {
-      const t = String(o.ptext ?? '');
-      if (!PRINTABLE_RE.test(t)) throw new ConfigError('greeting must be plain printable ASCII');
-      if (t.length > TEXT_MAX) throw new ConfigError(`greeting too long (${t.length} > ${TEXT_MAX} characters)`);
-      if (t.trim() === '%') return '%';
-      return t.trim() ? t : (cfg.pbbsCall && cfg.call ? defaultPtext(cfg.pbbsCall, cfg.call) : '');
+      const text = String(o.ptext ?? '');
+      if (!PRINTABLE_RE.test(text)) throw new ConfigError(t('e.greet.ascii'));
+      if (text.length > TEXT_MAX) throw new ConfigError(t('e.greet.long', { n: text.length, max: TEXT_MAX }));
+      if (text.trim() === '%') return '%';
+      return text.trim() ? text : (cfg.pbbsCall && cfg.call ? defaultPtext(cfg.pbbsCall, cfg.call) : '');
     });
-    field('pbbsUsers', () => (String(o.pbbsUsers).trim() === '' ? null : intIn(o.pbbsUsers, 1, 10, 'PBBS users')));
+    field('pbbsUsers', () => (String(o.pbbsUsers).trim() === '' ? null : intIn(o.pbbsUsers, 1, 10, t('w.pbbsUsers'))));
   }
 
   if (mode !== 'kiss' && o.remoteOn) {
-    field('remoteCall', () => checkRemoteCall(checkCall(o.remoteCall, 'remote callsign'), {
+    field('remoteCall', () => checkRemoteCall(checkCall(o.remoteCall, t('w.remoteCall')), {
       MYCALL: cfg.call, MYALIAS: cfg.alias, MYPBBS: mode === 'pbbs' ? cfg.pbbsCall : null,
     }));
     field('remotePass', () => checkPassword(String(o.remotePass ?? '')));
-    if (!errors.remotePass && o.remotePass !== o.remotePass2) errors.remotePass2 = 'the two passwords differ';
+    if (!errors.remotePass && o.remotePass !== o.remotePass2) errors.remotePass2 = t('e.pass.differ');
   }
   cfg.remote = mode !== 'kiss' && o.remoteOn ? cfg.remoteCall : null;
 
   if (mode === 'wide') {
     field('traps', () => {
-      const traps = list(o.traps).map((t) => checkCall(t, 'trap path'));
-      if (traps.length > 3) throw new ConfigError('at most 3 trap paths (UIDIGI takes 4 calls, one is WIDE1-1)');
-      if (traps.includes('WIDE1-1')) throw new ConfigError('WIDE1-1 is always answered, do not list it as a trap');
+      const traps = list(o.traps).map((x) => checkCall(x, t('w.trap')));
+      if (traps.length > 3) throw new ConfigError(t('e.traps.many'));
+      if (traps.includes('WIDE1-1')) throw new ConfigError(t('e.traps.wide1'));
       return traps;
     });
   }
 
   if (cfg.beacon) {
     field('lat', () => {
-      if (String(o.lat).trim() === '') throw new ConfigError('latitude is needed for the beacon');
+      if (String(o.lat).trim() === '') throw new ConfigError(t('e.lat.beacon'));
       aprsLat(Number(o.lat));
       return Number(o.lat);
     });
     field('lon', () => {
-      if (String(o.lon).trim() === '') throw new ConfigError('longitude is needed for the beacon');
+      if (String(o.lon).trim() === '') throw new ConfigError(t('e.lon.beacon'));
       aprsLon(Number(o.lon));
       return Number(o.lon);
     });
     field('symbol', () => checkSymbol(o.symbol));
     field('comment', () => {
       const c = String(o.comment ?? '') || MODES[cfg.mode].comment;
-      if (!PRINTABLE_RE.test(c)) throw new ConfigError('comment must be plain printable ASCII');
+      if (!PRINTABLE_RE.test(c)) throw new ConfigError(t('e.comment.ascii'));
       return c;
     });
     field('path', () => {
-      const hops = list(o.path).map((p) => checkCall(p, 'path hop'));
-      if (hops.length > 8) throw new ConfigError('at most 8 hops');
+      const hops = list(o.path).map((p) => checkCall(p, t('w.hop')));
+      if (hops.length > 8) throw new ConfigError(t('e.hops'));
       return hops.join(',');
     });
-    field('interval', () => intIn(o.interval, 1, 30, 'beacon interval (minutes)'));
+    field('interval', () => intIn(o.interval, 1, 30, t('w.binterval')));
     if (!errors.lat && !errors.lon && !errors.symbol && !errors.comment) {
       const len = beaconText(cfg).length;
-      if (len > BEACON_MAX) errors.comment = `beacon text too long (${len} > ${BEACON_MAX} characters), shorten the comment`;
+      if (len > BEACON_MAX) errors.comment = t('e.beacon.long', { n: len, max: BEACON_MAX });
     }
   }
 
@@ -695,7 +697,7 @@ export function modeSettings(cfg, toCall) {
 export function plan(cfg, fw) {
   const [keep, skipped] = fw.split(modeSettings(cfg, fw.tocall));
   return {
-    steps: ['RESTORE DEFAULT', ...baseSettings(cfg), 'RESET', 'XMITOK OFF', 'DAYTIME (from this computer)',
+    steps: ['RESTORE DEFAULT', ...baseSettings(cfg), 'RESET', 'XMITOK OFF', `DAYTIME ${t('p.daytime')}`,
       ...keep, 'XMITOK ON', ...(cfg.mode === 'kiss' ? ['INTFACE KISS', 'RESET'] : [])],
     skipped,
   };
@@ -748,21 +750,21 @@ export function formFromDisplay(display) {
     values.mode = traced ? 'wide' : 'fillin';
   } else if (factory) {
     values.mode = 'fillin';
-    notes.push('the TNC shows the factory defaults: nothing is set up yet');
+    notes.push(t('n.factory'));
   } else if (pbbsKb > 0 && mypbbs) {
     values.mode = 'pbbs';
   } else if (/^ON\b/.test(norm(s.DIGIPEAT || ''))) {
     values.mode = 'digi';
-    if (pbbsKb > 0) notes.push('PBBS memory is on without a MYPBBS: this looks like the factory defaults');
+    if (pbbsKb > 0) notes.push(t('n.factory2'));
   } else {
     values.mode = 'fillin';
-    notes.push('neither an APRS digipeater, a packet digipeater nor a PBBS is set up on the TNC');
+    notes.push(t('n.nothing'));
   }
   // MYREMOTE is read back; the password is not, it has to be typed again
   const myremote = callOf(s.MYREMOTE);
   values.remoteOn = Boolean(myremote) && values.mode !== 'kiss';
   values.remoteCall = myremote;
-  if (values.remoteOn) notes.push(`remote control is on (MYREMOTE ${myremote}): type the password again to keep it`);
+  if (values.remoteOn) notes.push(t('n.remote', { call: myremote }));
   if (values.mode === 'wide') values.traps = uiCalls.filter((c) => c !== 'WIDE1-1').join(',');
   if (values.mode === 'wide' || values.mode === 'digi') values.alias = callOf(s.MYALIAS);
   if (values.mode === 'pbbs') {
@@ -789,7 +791,7 @@ export function formFromDisplay(display) {
   // LTP n "APN391 VIA WIDE2-1", BLT n "EVERY 00:30:00"
   for (const n of [1, ...EXTRA_SLOTS]) readSlot(s, n, values, notes);
   if (/^EVERY\s+[1-9]/.test(norm(s.BEACON || '')) && norm(s.BTEXT || '')) {
-    notes.push('a BTEXT beacon is active; a setup from this page replaces it with the LT beacon');
+    notes.push(t('n.btext'));
   }
   return { values, notes };
 }
@@ -833,12 +835,12 @@ function readSlot(s, n, values, notes) {
   const put = (v) => {
     for (const [k, val] of Object.entries(v)) values[n === 1 ? k : slotKey(n, k)] = val;
   };
-  if (minutes > 30) notes.push(`beacon ${n}: interval on the TNC is ${minutes} min; this page allows 1 to 30`);
-  if (!minutes) notes.push(`LT ${n} holds a beacon but BLT ${n} does not send it: left off`);
+  if (minutes > 30) notes.push(t('n.interval', { n, minutes }));
+  if (!minutes) notes.push(t('n.blt', { n }));
   const timing = { path, ...(minutes && minutes <= 30 ? { interval: minutes } : {}) };
   if (n === 1) {
     if (!station) {
-      notes.push(`LT 1 is not a plain position beacon, not loaded: ${lt}`);
+      notes.push(t('n.lt1', { lt }));
       return;
     }
     put({ lat: fromAprs(station[1]), lon: fromAprs(station[3]), symbol: station[2] + station[4], comment: station[5],
@@ -856,7 +858,7 @@ function readSlot(s, n, values, notes) {
   } else if (lt.startsWith('>')) {
     put({ kind: on ? 'status' : 'off', comment: lt.slice(1), ...timing });
   } else {
-    notes.push(`LT ${n} is not an object or a status text, not loaded: ${lt}`);
+    notes.push(t('n.ltn', { n, lt }));
   }
 }
 
@@ -876,7 +878,7 @@ export function commandsFor(key, raw) {
   const name = key.split(' ')[0];
   if (TEXT.has(name) || name === 'LT' || name === 'GPSHEAD') {
     if (raw.trim()) return [`${key} ${raw}`];
-    if (name === 'CWIDTEXT') throw new ConfigError('empty CWIDTEXT cannot be set on this firmware, left at default');
+    if (name === 'CWIDTEXT') throw new ConfigError(t('e.cwid'));
     // GPSHEAD stores '%' literally; an empty argument clears it
     return name === 'GPSHEAD' ? [key] : [`${key} %`];
   }
@@ -897,10 +899,10 @@ export function commandsFor(key, raw) {
 export function readBackup(text) {
   const [meta, wanted] = parse(text);
   if (!wanted.MYCALL || !wanted.ABAUD) {
-    throw new ConfigError('this file does not look like a backup (no MYCALL or ABAUD)');
+    throw new ConfigError(t('e.backup'));
   }
   const baud = Number(wanted.ABAUD.trim().split(/\s+/)[0]);
-  if (!BAUDS.includes(baud)) throw new ConfigError(`unsupported ABAUD ${wanted.ABAUD.trim()} in the backup`);
+  if (!BAUDS.includes(baud)) throw new ConfigError(t('e.abaud', { baud: wanted.ABAUD.trim() }));
   return {
     meta,
     wanted,

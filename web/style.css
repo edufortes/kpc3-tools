@@ -92,6 +92,11 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .conn { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .conn label { display: flex; gap: .4rem; align-items: center; font-size: .9rem; }
 .conn select { width: auto; }
+.lang { display: inline-flex; }
+.lang button { padding: .3rem .55rem; font-size: .85rem; border-radius: 0; }
+.lang button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.lang button:last-child { border-radius: 0 var(--radius) var(--radius) 0; margin-left: -1px; }
+.lang button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .status { font-size: .88rem; color: var(--muted); min-width: 14rem; }
 .status.ok { color: var(--ok); }
 .status.err { color: var(--err); }

@@ -1,7 +1,9 @@
 // APRS symbols: the sprite images and a picker. The artwork is the aprs.fi
 // symbol set (github.com/hessu/aprs-symbols), in img/: 16 x 6 cells per table.
 
-/** Symbols worth having at hand, with their names. */
+import { t, translatePage } from './i18n.js';
+
+/** Symbols worth having at hand, with their English names (sym.<symbol> in lang/ for others). */
 export const COMMON = [
   ['/#', 'Digipeater'],
   ['1#', 'Fill-in digipeater (WIDE1-1)'],
@@ -56,15 +58,26 @@ export function symbolIcon(symbol, size = 24) {
   if (isOverlay(table)) layers.unshift(cell(2, table, size));
   el.style.backgroundImage = layers.map((l) => l.image).join(',');
   el.style.backgroundPosition = layers.map((l) => l.pos).join(',');
-  el.title = `${symbol}${NAMES[symbol] ? `: ${NAMES[symbol]}` : ''}`;
+  el.title = `${symbol}${NAMES[symbol] ? `: ${symbolName(symbol)}` : ''}`;
   return el;
 }
 
-export const symbolName = (symbol) => NAMES[symbol] || '';
+/** The symbol's name in the page language, '' for symbols outside COMMON. */
+export function symbolName(symbol) {
+  if (!NAMES[symbol]) return '';
+  const name = t(`sym.${symbol}`);
+  return name === `sym.${symbol}` ? NAMES[symbol] : name;
+}
 
 const CODES = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i));
 
 let dialog = null;
+
+/** Build the picker again on next use, e.g. in another language. */
+export function resetPicker() {
+  dialog?.remove();
+  dialog = null;
+}
 
 /** Open the picker for a hidden input holding the symbol; calls done() after a pick. */
 export function pickSymbol(input, done) {
@@ -81,20 +94,20 @@ function buildDialog() {
   const d = document.createElement('dialog');
   d.className = 'sym-dialog';
   d.innerHTML = `<form method="dialog">
-    <header><h3>APRS symbol</h3><button value="cancel" aria-label="Close">×</button></header>
+    <header><h3 data-i18n="sym.title">APRS symbol</h3><button value="cancel" aria-label="Close" data-i18n-aria="sym.close">×</button></header>
     <div class="sym-tabs" role="tablist">
-      <button type="button" data-tab="common" class="on">Common</button>
-      <button type="button" data-tab="primary">Primary table /</button>
-      <button type="button" data-tab="alternate">Alternate table \\</button>
+      <button type="button" data-tab="common" class="on" data-i18n="sym.common">Common</button>
+      <button type="button" data-tab="primary" data-i18n="sym.primary">Primary table /</button>
+      <button type="button" data-tab="alternate" data-i18n="sym.alternate">Alternate table \\</button>
     </div>
     <div class="sym-pane" data-pane="common"></div>
     <div class="sym-pane sym-grid" data-pane="primary" hidden></div>
     <div class="sym-pane" data-pane="alternate" hidden>
-      <label>Overlay character <input name="overlay" maxlength="1" size="2" class="upper"
-        placeholder="none"> <small>0-9 or A-Z on top of the symbol, e.g. 1 for a fill-in digipeater</small></label>
+      <label><span data-i18n="sym.overlay">Overlay character</span> <input name="overlay" maxlength="1" size="2" class="upper"
+        placeholder="none" data-i18n-ph="sym.overlay.ph"> <small data-i18n="sym.overlay.help">0-9 or A-Z on top of the symbol, e.g. 1 for a fill-in digipeater</small></label>
       <div class="sym-grid"></div>
     </div>
-    <p class="muted small">Symbols: aprs.fi symbol set,
+    <p class="muted small"><span data-i18n="sym.credit">Symbols: aprs.fi symbol set,</span>
       <a href="https://github.com/hessu/aprs-symbols" target="_blank" rel="noopener">github.com/hessu/aprs-symbols</a>.</p>
   </form>`;
   const pick = (symbol) => {
@@ -121,14 +134,14 @@ function buildDialog() {
   };
   const common = d.querySelector('[data-pane=common]');
   common.classList.add('sym-list');
-  for (const [symbol, name] of COMMON) common.append(button(symbol, name));
+  for (const [symbol] of COMMON) common.append(button(symbol, symbolName(symbol)));
   const primary = d.querySelector('[data-pane=primary]');
   for (const ch of CODES) primary.append(button(`/${ch}`));
   const altGrid = d.querySelector('[data-pane=alternate] .sym-grid');
   const overlay = d.querySelector('[name=overlay]');
   const fillAlt = () => {
-    const t = isOverlay(overlay.value.toUpperCase()) ? overlay.value.toUpperCase() : '\\';
-    altGrid.replaceChildren(...CODES.map((ch) => button(`${t}${ch}`)));
+    const table = isOverlay(overlay.value.toUpperCase()) ? overlay.value.toUpperCase() : '\\';
+    altGrid.replaceChildren(...CODES.map((ch) => button(`${table}${ch}`)));
   };
   overlay.addEventListener('input', fillAlt);
   fillAlt();
@@ -138,6 +151,7 @@ function buildDialog() {
   }));
   d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
   document.body.append(d);
+  translatePage(d);
   // Opening it again on the overlay tab keeps the overlay field in step
   d.addEventListener('close', fillAlt);
   return d;

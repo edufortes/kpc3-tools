@@ -1,4 +1,5 @@
-// Regenerates the screenshots in docs/screenshots/ against the simulated TNC.
+// Regenerates the screenshots in docs/screenshots/ (English) and
+// docs/screenshots/es/ (Spanish) against the simulated TNC.
 //
 //   cd web
 //   npm install --no-save playwright-core
@@ -42,7 +43,7 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
 const ctx = await browser.newContext({
-  viewport: { width: 1280, height: 860 }, colorScheme: 'light', acceptDownloads: true,
+  viewport: { width: 1280, height: 860 }, colorScheme: 'light', acceptDownloads: true, locale: 'en-US',
 });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.error('page error:', e.message));
@@ -168,6 +169,21 @@ const backupFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kpc3-shots-'
 await download.saveAs(backupFile);
 await page.setInputFiles('#restore-file', backupFile);
 await shot('tools.png', { fullPage: true });
+
+// The same page in Spanish, for README.es.md (the logs above stay English)
+await page.click('[data-lang=es]');
+fs.mkdirSync(path.join(out, 'es'), { recursive: true });
+await page.evaluate(() => { document.querySelector('#tools-log').textContent = ''; });
+await shot('es/tools.png', { fullPage: true });
+await page.click('[data-tab=setup]');
+await page.evaluate(() => { document.querySelector('#setup-log-wrap').hidden = true; });
+await page.click('[data-step="1"]');
+await shot('es/setup-type.png');
+await page.click('[data-step="3"]');
+await page.waitForTimeout(1500);
+await shot('es/setup-beacon.png', { fullPage: true });
+await page.click('[data-step="4"]');
+await shot('es/setup-review.png', { fullPage: true });
 
 await browser.close();
 server.close();

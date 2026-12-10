@@ -6,6 +6,7 @@ import {
   ConfigError, LAST, callOf, checkRemoteCall, commandsFor, remoteSettings, formFromDisplay, mask, modeSettings, norm, parse, parseBanner, parseVersion,
   parseVersionModel, tocall,
 } from './kpc3.js';
+import { t } from './i18n.js';
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -102,7 +103,7 @@ export class SerialLine {
   }
 
   async write(text) {
-    if (this.baud === null) throw new TNCError('serial port is not open');
+    if (this.baud === null) throw new TNCError(t('t.notopen'));
     await this.writer.write(encode(text));
   }
 
@@ -175,10 +176,9 @@ export class TNC {
   async answerCallsign(mycall) {
     mycall ||= this.promptCall;
     if (!mycall) {
-      throw new CallsignPromptError("the TNC is at its factory 'ENTER YOUR CALLSIGN' prompt (nothing configured yet): "
-        + 'run the setup first');
+      throw new CallsignPromptError(t('t.callprompt'));
     }
-    this.log(`TNC asks for callsign, sending ${mycall}`);
+    this.log(t('t.asks.sending', { call: mycall }));
     await this.write(`${mycall}\r`);
     await this.readFor(3, ['cmd:']);
     return this.probe(this.baud);
@@ -195,7 +195,7 @@ export class TNC {
       await sleep(2500);
       return this.probe(baud);
     };
-    const left = ' (left KISS mode or a converse session: INTFACE is TERMINAL now)';
+    const left = t('t.left');
     for (const baud of bauds) {
       if (await this.probe(baud)) return this.found(baud);
       if (this.lastProbe.includes('CALLSIGN=>') && await this.answerCallsign(mycall)) return this.found(baud);
@@ -209,24 +209,24 @@ export class TNC {
     // Maybe waiting for autobaud
     await this.open(preferred);
     if (await this.autobaud(8)) return this.found(preferred);
-    throw new TNCError('no response from the TNC: check cable, power and port');
+    throw new TNCError(t('t.noresponse'));
   }
 
   found(baud, how = '') {
-    this.log(`TNC found at ${baud} baud${how}`);
+    this.log(t('t.found', { baud, how }));
     return baud;
   }
 
   /** After a default restore the TNC waits for '*' to learn the baud rate. */
   async autobaud(timeout = 30, mycall = null) {
-    this.log(`Autobaud: sending '*' at ${this.baud} baud`);
+    this.log(t('t.autobaud', { baud: this.baud }));
     const end = Date.now() + timeout * 1000;
     let buf = '';
     while (Date.now() < end) {
       await this.write('*');
       buf += await this.readFor(1.0, ['cmd:', 'callsign', 'CALLSIGN']);
       if (buf.toLowerCase().includes('callsign') && mycall) {
-        this.log('TNC asks for callsign');
+        this.log(t('t.asks'));
         await this.write(`${mycall}\r`);
         buf += await this.readFor(3, ['cmd:']);
       }
@@ -253,8 +253,8 @@ export class TNC {
     const shown = mask(line);
     const shownLines = hide ? errors : lines;
     if (!quiet) this.log(`> ${shown}` + (shownLines.length ? `   [${shownLines.join(' | ')}]` : ''));
-    if (check && errors.length) throw new TNCError(`TNC rejected '${shown}': ${errors.join(' | ')}`);
-    if (check && !resp.includes('cmd:')) throw new TNCError(`no prompt after '${shown}'`);
+    if (check && errors.length) throw new TNCError(t('t.rejected', { cmd: shown, errors: errors.join(' | ') }));
+    if (check && !resp.includes('cmd:')) throw new TNCError(t('t.noprompt', { cmd: shown }));
     return lines.join('\n');
   }
 
@@ -268,7 +268,7 @@ export class TNC {
       if (await this.probe(this.baud)) return banner;
       await sleep(1000);
     }
-    throw new TNCError('TNC did not come back after RESET');
+    throw new TNCError(t('t.noreset'));
   }
 
   async factoryReset(baud, mycall) {
@@ -277,7 +277,7 @@ export class TNC {
     await this.write('RESTORE DEFAULT\r');
     if ((await this.readFor(2, ['cmd:'])).includes('NEWUSER')) {
       // Refused in the factory NEWUSER mode (9.0N, 9.1), e.g. after a cold start
-      this.log('RESTORE DEFAULT refused in NEWUSER mode, switching to TERMINAL first');
+      this.log(t('t.restore.newuser'));
       await this.cmd('INTFACE TERMINAL');
       await this.reset();
       this.log('> RESTORE DEFAULT');
@@ -287,7 +287,7 @@ export class TNC {
     await sleep(4000);
     await this.readFor(1);
     if (this.line.baud !== baud) await this.line.open(baud);
-    if (!await this.autobaud(40, mycall)) throw new TNCError('autobaud after RESTORE DEFAULT failed');
+    if (!await this.autobaud(40, mycall)) throw new TNCError(t('t.autobaud.fail'));
   }
 
   async display() {
@@ -302,11 +302,11 @@ export class TNC {
     let params = displayParams(display);
     if (isNewuser(display) || !params.has('UIDIGI')) {
       // NEWUSER mode lists only a few parameters: not a usable reference
-      this.log('warning: TNC is in NEWUSER mode, firmware parameters unknown');
+      this.log(t('t.newuser.params'));
       params = null;
     }
     if (version && params && !(version in KNOWN_PARAMS)) {
-      this.log(`note: firmware ${version} not tested, using the parameters it reports`);
+      this.log(t('t.fw.untested', { version }));
     }
     return { fw: new Firmware(model || '?', version || '?', params), display };
   }
@@ -344,7 +344,7 @@ export const isNewuser = (display) => /^INTFACE\s+NEWUSER/m.test(display);
 
 function refuseNewuser(display, what) {
   if (isNewuser(display)) {
-    throw new NewuserError(`the TNC is in NEWUSER mode (factory state), ${what}: switch it to TERMINAL first`);
+    throw new NewuserError(t('t.newuser', { what }));
   }
 }
 
@@ -387,14 +387,14 @@ export async function setup(tnc, cfg, baud) {
   for (const c of baseSettings(cfg)) await tnc.cmd(c);
   // Factory default may be NEWUSER mode; TERMINAL only takes effect after a reset
   const { fw } = await tnc.identify(await tnc.reset());
-  tnc.log(`Firmware ${fw}`);
+  tnc.log(t('t.firmware', { fw }));
   const [keep, skipped] = fw.split(modeSettings(cfg, fw.tocall));
-  for (const c of skipped) tnc.log(`skip  ${c}   (not in firmware ${fw})`);
+  for (const c of skipped) tnc.log(t('t.skip', { cmd: c, fw }));
   await tnc.cmd('XMITOK OFF');
   try {
     await sendClock(tnc);
   } catch (e) {
-    tnc.log(`warning: could not set clock (${e.message})`);
+    tnc.log(t('t.clock.fail', { msg: e.message }));
   }
   for (const c of keep) await tnc.cmd(c);
   await tnc.cmd('XMITOK ON');
@@ -403,7 +403,7 @@ export async function setup(tnc, cfg, baud) {
     // Last: from here on the TNC speaks KISS and has no prompt
     await tnc.cmd('INTFACE KISS');
     await tnc.write('RESET\r');
-    tnc.log(`> RESET   (TNC now in KISS mode at ${tnc.baud} baud)`);
+    tnc.log(t('t.reset.kiss', { baud: tnc.baud }));
   }
   return { fw, display };
 }
@@ -439,7 +439,7 @@ export async function beaconOnly(tnc, cfg, baud) {
   await tnc.find(baud);
   const { version } = await tnc.version();
   const mycall = (await tnc.cmd('MYCALL')).trim().split(/\s+/).pop();
-  if (mycall !== cfg.call) tnc.log(`warning: TNC MYCALL is ${mycall}, not ${cfg.call}`);
+  if (mycall !== cfg.call) tnc.log(t('t.mycall.differs', { mycall, call: cfg.call }));
   for (const c of beaconSettings(cfg, tocall(version), { clear: true })) await tnc.cmd(c);
 }
 
@@ -457,11 +457,11 @@ export async function transmitBeacon(tnc, baud, n = 1) {
   const ltp = await slots('LTP');
   const text = (lt[`LT ${n}`] || '').trim();
   const dest = norm(ltp[`LTP ${n}`] || '');
-  if (!text) throw new TNCError(`no beacon stored on the TNC (LT ${n} is empty): set up a beacon first`);
-  if (!dest) throw new TNCError(`LTP ${n} (beacon destination) is empty on the TNC`);
+  if (!text) throw new TNCError(t('t.nobeacon', { n }));
+  if (!dest) throw new TNCError(t('t.noltp', { n }));
   const value = (name) => (/^\S+\s+(.*)$/.exec(name) || [])[1]?.trim() || '';
   if (value(await tnc.cmd('XMITOK', { quiet: true })) === 'OFF') {
-    throw new TNCError('XMITOK is OFF: the TNC is not allowed to transmit');
+    throw new TNCError(t('t.xmitok'));
   }
   const unproto = value(await tnc.cmd('UNPROTO', { quiet: true })) || 'CQ';
   const cr = value(await tnc.cmd('CR', { quiet: true })) || 'ON';
@@ -469,17 +469,17 @@ export async function transmitBeacon(tnc, baud, n = 1) {
   await tnc.cmd('CR OFF');
   let heard = false;
   try {
-    tnc.log(`> K (CONVERS), sending to ${dest}: ${text}`);
+    tnc.log(t('t.convers', { dest, text }));
     tnc.line.clear();
     await tnc.write('K\r');
     // In converse mode the TNC prints no prompt; a prompt means it refused
     const answer = await tnc.readFor(1, ['cmd:']);
-    if (answer.includes('cmd:')) throw new TNCError(`CONVERS refused: ${answer.replace(/\s+/g, ' ').trim()}`);
+    if (answer.includes('cmd:')) throw new TNCError(t('t.convers.refused', { answer: answer.replace(/\s+/g, ' ').trim() }));
     await tnc.write(`${text}\r`);
     await sleep(500);
     await tnc.write('\x03'); // Ctrl-C: back to command mode
     if (!(await tnc.readFor(3, ['cmd:'])).includes('cmd:') && !(await tnc.probe(tnc.baud))) {
-      throw new TNCError('no prompt after leaving converse mode');
+      throw new TNCError(t('t.convers.noprompt'));
     }
     // With MONITOR ON the TNC prints its own frame once it is on the air; wait
     // for it so it does not end up in the answers to the commands below
@@ -488,8 +488,7 @@ export async function transmitBeacon(tnc, baud, n = 1) {
     await tnc.cmd(`UNPROTO ${unproto}`);
     await tnc.cmd(`CR ${cr}`);
   }
-  tnc.log(heard ? 'Beacon transmitted (the TNC monitored its own frame)'
-    : 'Beacon handed to the TNC; it transmits when the channel is clear');
+  tnc.log(heard ? t('t.beacon.heard') : t('t.beacon.handed'));
   return heard;
 }
 
@@ -497,8 +496,8 @@ export async function transmitBeacon(tnc, baud, n = 1) {
 export async function readSettings(tnc, baud) {
   await tnc.find(baud);
   const display = await tnc.display();
-  if (!display.includes('MYCALL')) throw new TNCError('DISPLAY output looks incomplete');
-  refuseNewuser(display, 'DISPLAY shows only a few settings');
+  if (!display.includes('MYCALL')) throw new TNCError(t('t.display.incomplete'));
+  refuseNewuser(display, t('t.newuser.display'));
   return formFromDisplay(display);
 }
 
@@ -507,11 +506,11 @@ export async function readSettings(tnc, baud) {
 export async function backup(tnc, baud) {
   await tnc.find(baud);
   const { model, version } = await tnc.version();
-  if (!model || !version) throw new TNCError('could not read the model and firmware version');
-  tnc.log(`Model ${model}, firmware ${version}`);
+  if (!model || !version) throw new TNCError(t('t.noversion'));
+  tnc.log(t('t.model', { model, version }));
   const display = await tnc.display();
-  if (!display.includes('MYCALL')) throw new TNCError('DISPLAY output looks incomplete');
-  refuseNewuser(display, 'a backup would hold only a few settings');
+  if (!display.includes('MYCALL')) throw new TNCError(t('t.display.incomplete'));
+  refuseNewuser(display, t('t.newuser.backup'));
   const now = new Date();
   const p = (n) => String(n).padStart(2, '0');
   const date = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
@@ -529,12 +528,12 @@ export async function backup(tnc, baud) {
 export async function restore(tnc, bk, { force = false } = {}) {
   await tnc.find(bk.baud, bk.mycall);
   const [model, version] = parseBanner(await tnc.reset());
-  if (!model) throw new TNCError('could not read the firmware version from the RESET banner');
+  if (!model) throw new TNCError(t('t.nobanner'));
   if (model !== bk.meta.MODEL || version !== bk.meta.VERSION) {
-    const msg = bk.source ? `backup is from ${bk.source}, TNC is ${model} ${version}`
-      : `backup has no MODEL/VERSION header, TNC is ${model} ${version}`;
-    if (!force) throw new TNCError(`${msg} (allow a different firmware to restore anyway)`);
-    tnc.log(`warning: ${msg}`);
+    const msg = bk.source ? t('t.fw.differs', { source: bk.source, fw: `${model} ${version}` })
+      : t('t.fw.noheader', { fw: `${model} ${version}` });
+    if (!force) throw new TNCError(t('t.fw.force', { msg }));
+    tnc.log(t('t.warning', { msg }));
   }
 
   await tnc.factoryReset(bk.baud, bk.mycall);
@@ -544,7 +543,7 @@ export async function restore(tnc, bk, { force = false } = {}) {
   try {
     await sendClock(tnc);
   } catch (e) {
-    tnc.log(`warning: could not set clock (${e.message})`);
+    tnc.log(t('t.clock.fail', { msg: e.message }));
   }
 
   // Only send what differs from the factory defaults; the same DISPLAY tells
@@ -581,7 +580,7 @@ export async function restore(tnc, bk, { force = false } = {}) {
   if (bk.intface !== 'TERMINAL') {
     await tnc.cmd(`INTFACE ${bk.intface}`);
     await tnc.write('RESET\r');
-    tnc.log(`> RESET   (INTFACE ${bk.intface})`);
+    tnc.log(t('t.reset.intface', { intface: bk.intface }));
   }
   return { fw, sent, skipped, failed, differ };
 }

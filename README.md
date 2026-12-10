@@ -33,7 +33,8 @@ Serial API), with nothing to install:
 - backup and restore (same file format as `kpc3-backup.py`, with a read-back
   check after the restore), clock, remote control, and **transmit beacon now**
   to test the beacon;
-- a terminal with a live list of heard stations.
+- a terminal with a live list of heard stations;
+- in English and Spanish ([guía en español](web/README.es.md)).
 
 ![The web setup wizard](web/docs/screenshots/setup-type.png)
 
