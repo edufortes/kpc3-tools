@@ -434,31 +434,31 @@ export async function remoteControl(tnc, remote, pass, baud) {
   return readRemote(tnc);
 }
 
-/** Replace only the beacon on a running TNC, no reset (--beacon-only). */
+/** Replace only the beacons on a running TNC, no reset (--beacon-only); unused slots are cleared. */
 export async function beaconOnly(tnc, cfg, baud) {
   await tnc.find(baud);
   const { version } = await tnc.version();
   const mycall = (await tnc.cmd('MYCALL')).trim().split(/\s+/).pop();
   if (mycall !== cfg.call) tnc.log(`warning: TNC MYCALL is ${mycall}, not ${cfg.call}`);
-  for (const c of beaconSettings(cfg, tocall(version))) await tnc.cmd(c);
+  for (const c of beaconSettings(cfg, tocall(version), { clear: true })) await tnc.cmd(c);
 }
 
 /**
- * Transmit the stored LT 1 beacon once, now. The firmware has no command for
- * that, so: UNPROTO = LTP 1 (destination and path), CONVERS (K), send the LT 1
- * text as one UI frame, Ctrl-C back to the prompt, then restore UNPROTO and CR
- * (CR OFF so no carriage return is appended to the packet).
+ * Transmit the stored beacon of slot n (LT n) once, now. The firmware has no
+ * command for that, so: UNPROTO = LTP n (destination and path), CONVERS (K),
+ * send the LT n text as one UI frame, Ctrl-C back to the prompt, then restore
+ * UNPROTO and CR (CR OFF so no carriage return is appended to the packet).
  */
-export async function transmitBeacon(tnc, baud) {
+export async function transmitBeacon(tnc, baud, n = 1) {
   await tnc.find(baud);
   // The reply is "LT" plus numbered sub-lines; cmd() drops the "LT" line as the echo
   const slots = async (name) => parse(`${name}\n${await tnc.cmd(name, { quiet: true })}`)[1];
   const lt = await slots('LT');
   const ltp = await slots('LTP');
-  const text = (lt['LT 1'] || '').trim();
-  const dest = norm(ltp['LTP 1'] || '');
-  if (!text) throw new TNCError('no beacon stored on the TNC (LT 1 is empty): set up a beacon first');
-  if (!dest) throw new TNCError('LTP 1 (beacon destination) is empty on the TNC');
+  const text = (lt[`LT ${n}`] || '').trim();
+  const dest = norm(ltp[`LTP ${n}`] || '');
+  if (!text) throw new TNCError(`no beacon stored on the TNC (LT ${n} is empty): set up a beacon first`);
+  if (!dest) throw new TNCError(`LTP ${n} (beacon destination) is empty on the TNC`);
   const value = (name) => (/^\S+\s+(.*)$/.exec(name) || [])[1]?.trim() || '';
   if (value(await tnc.cmd('XMITOK', { quiet: true })) === 'OFF') {
     throw new TNCError('XMITOK is OFF: the TNC is not allowed to transmit');

@@ -205,8 +205,8 @@ def beacon_settings(args):
     if len(sym) != 2:
         raise TNCError("--symbol must be 2 characters (table + code), e.g. /# or 1#")
     text = f"!{aprs_lat(args.lat)}{sym[0]}{aprs_lon(args.lon)}{sym[1]}{comment}"
-    if len(text) > 128:
-        raise TNCError(f"beacon text too long ({len(text)} > 128 chars)")
+    if len(text) > 127:
+        raise TNCError(f"beacon text too long ({len(text)} > 127 chars)")
     return [
         "BEACON EVERY 0",
         "BTEXT %",

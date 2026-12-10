@@ -1,9 +1,11 @@
 // The page: wizard, connection, terminal/monitor and tools.
 
 import {
-  ConfigError, DEFAULTS, Firmware, MODES, beaconSettings, beaconText, checkCall, checkPassword, formFromDisplay, mask,
-  plan, readBackup, restorePlan, validate, weakPassword,
+  BEACON_MAX, ConfigError, DEFAULTS, EXTRA_SLOTS, Firmware, KIND_DEFAULTS, KINDS, MODES, SLOT_DEFAULTS, SLOT_FIELDS, beaconSettings,
+  checkCall, checkPassword, formFromDisplay, mask, modeDefaults, plan, readBackup, restorePlan, slotKey, validate,
+  weakPassword,
 } from './kpc3.js';
+import { pickSymbol, symbolIcon, symbolName } from './symbols.js';
 import {
   CallsignPromptError, NewuserError, SerialLine, TNC, TNCError, backup, beaconOnly, readClock, readRemote, readSettings,
   remoteControl, restore, sendClock, setup, transmitBeacon,
@@ -28,27 +30,80 @@ const state = {
   logEl: null,
 };
 
+// --- beacon slots 2 to 4: the same form three times -----------------------------
+
+function slotMarkup(n) {
+  const k = (f) => slotKey(n, f);
+  const kinds = Object.entries(KINDS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  return `<fieldset class="slot" data-slot="${n}">
+    <legend>Beacon ${n}</legend>
+    <label>What <select name="${k('kind')}">${kinds}</select></label>
+    <div class="fields" data-kinds="object repeater status">
+      <label data-kinds="repeater">Frequency (MHz)
+        <input name="${k('freq')}" type="number" step="0.005" min="100" max="999.995" placeholder="146.940"></label>
+      <label data-kinds="repeater">Offset (kHz)
+        <input name="${k('offset')}" type="number" step="10" placeholder="-600">
+        <small>e.g. -600 or +5000; 0 for simplex, empty to leave it out.</small></label>
+      <label data-kinds="repeater">Tone
+        <select name="${k('toneType')}">
+          <option value="T">Tone on access (CTCSS)</option>
+          <option value="C">Tone squelch, both ways (CTCSS)</option>
+          <option value="D">Digital code squelch (DCS)</option>
+          <option value="off">No tone</option>
+          <option value="">Not given</option>
+        </select></label>
+      <label data-kinds="repeater">Tone (Hz) or DCS code
+        <input name="${k('tone')}" placeholder="88.5"></label>
+      <label data-kinds="repeater">Range (km)
+        <input name="${k('range')}" type="number" min="1" max="99" placeholder="40"></label>
+      <label data-kinds="object repeater">Name
+        <input name="${k('name')}" maxlength="9">
+        <small data-kinds="repeater">Up to 9 characters. Empty: the frequency (e.g. 146.940), as the APRS
+          frequency spec suggests.</small>
+        <small data-kinds="object">Up to 9 characters, shown next to the symbol on maps.</small></label>
+      <label data-kinds="object repeater">Latitude
+        <input name="${k('lat')}" type="number" step="0.00001">
+        <small>Click the map, or type decimal degrees.</small></label>
+      <label data-kinds="object repeater">Longitude
+        <input name="${k('lon')}" type="number" step="0.00001"></label>
+      <div class="label-like" data-kinds="object repeater">Symbol
+        <div class="sym-field"><button type="button" class="sym-btn" data-for="${k('symbol')}"></button>
+          <input type="hidden" name="${k('symbol')}"></div></div>
+      <label class="wide"><span data-kinds="object repeater">Comment</span><span data-kinds="status">Status text</span>
+        <input name="${k('comment')}" maxlength="100">
+        <small data-kinds="repeater">Goes after frequency, tone, offset and range, e.g. a net or a link.</small>
+        <small data-kinds="status">Up to 62 characters, e.g. a net time or a phone number for the digi.</small></label>
+      <label>Path
+        <input name="${k('path')}" class="upper" placeholder="empty for direct"></label>
+      <label>Interval (minutes)
+        <input name="${k('interval')}" type="number" min="1" max="30">
+        <small data-kinds="repeater">10 is the usual for repeater objects (sent direct).</small></label>
+      <div class="wide"><span class="label">Beacon as transmitted</span>
+        <pre class="mono small" data-preview="${n}"></pre></div>
+    </div>
+  </fieldset>`;
+}
+$('#slots').innerHTML = EXTRA_SLOTS.map(slotMarkup).join('');
+
 // --- form values ---------------------------------------------------------------
 
-const FIELDS = ['call', 'alias', 'traps', 'dwaitMs', 'uidupe', 'cd', 'txdelay', 'lat', 'lon', 'comment', 'path',
-  'interval', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers', 'remoteCall', 'remotePass', 'remotePass2'];
+const SLOT_INPUTS = EXTRA_SLOTS.flatMap((n) => SLOT_FIELDS.map((f) => slotKey(n, f)));
+const FIELDS = ['call', 'alias', 'traps', 'dwaitMs', 'uidupe', 'cd', 'txdelay', 'lat', 'lon', 'symbol', 'comment',
+  'path', 'interval', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers', 'remoteCall', 'remotePass', 'remotePass2',
+  ...SLOT_INPUTS];
 // Never written to the browser's storage
 const SECRET_FIELDS = ['remotePass', 'remotePass2'];
 const STEP_FIELDS = {
   2: ['call', 'alias', 'traps', 'dwait', 'uidupe', 'cd', 'txdelay', 'pbbsCall', 'pbbsSize', 'ptext', 'pbbsUsers',
     'remoteCall', 'remotePass', 'remotePass2'],
-  3: ['lat', 'lon', 'symbol', 'comment', 'path', 'interval'],
+  3: ['lat', 'lon', 'symbol', 'comment', 'path', 'interval', ...SLOT_INPUTS],
 };
 // validate() reports dwait under its own name; the input is dwaitMs
-const INPUT_OF = { dwait: 'dwaitMs', symbol: 'symbolCustom' };
+const INPUT_OF = { dwait: 'dwaitMs' };
 
 function readForm() {
   const v = { mode: form.mode.value, beacon: form.beacon.checked, remoteOn: form.remoteOn.checked };
   for (const f of FIELDS) v[f] = form[f].value;
-  const preset = form.symbolPreset.value;
-  v.symbol = preset === 'custom' ? form.symbolCustom.value : preset;
-  v.symbolPreset = preset;
-  v.symbolCustom = form.symbolCustom.value;
   v.action = form.action.value;
   return v;
 }
@@ -58,8 +113,7 @@ function writeForm(v) {
   form.beacon.checked = Boolean(v.beacon);
   form.remoteOn.checked = Boolean(v.remoteOn);
   for (const f of FIELDS) form[f].value = v[f] ?? '';
-  form.symbolPreset.value = v.symbolPreset || (['/#', '1#', 'S#'].includes(v.symbol) ? v.symbol : 'custom');
-  form.symbolCustom.value = v.symbolCustom || v.symbol || '';
+  state.mode = v.mode;
 }
 
 function load() {
@@ -86,15 +140,18 @@ function render() {
   const mode = v.mode;
 
   $$('[data-mode]').forEach((el) => { el.hidden = !el.dataset.mode.split(' ').includes(mode); });
-  $('[data-symbol-custom]').hidden = v.symbolPreset !== 'custom';
   $('#beacon-fields').hidden = !v.beacon;
   $('#remote-fields').hidden = !v.remoteOn;
   $('#remote-pass-help').textContent = passwordHelp(v.remotePass);
   const aprs = MODES[mode].aprs;
   if (aprs) {
     form.comment.placeholder = MODES[mode].comment;
-    $('#comment-help').textContent = `Empty means "${MODES[mode].comment}".`;
+    $('#comment-help').textContent = 'Filled in for the kind of digipeater picked in step 1; change it freely.';
+    renderBeacons(v, cfg, errors);
   }
+  $('#call-help').textContent = MODES[mode].ssid
+    ? `With SSID, e.g. N0CALL-${MODES[mode].ssid}: -${MODES[mode].ssid} is filled in for a ${MODES[mode].name.toLowerCase()}.`
+    : 'With SSID if you use one, e.g. N0CALL-10.';
   if (mode === 'pbbs') {
     form.pbbsCall.placeholder = cfg.pbbsCall && !v.pbbsCall ? cfg.pbbsCall : 'N0CALL-11';
     form.ptext.placeholder = cfg.ptext && !v.ptext ? cfg.ptext : 'Welcome to ...';
@@ -116,31 +173,22 @@ function render() {
     input.insertAdjacentElement('afterend', small);
   }
 
-  // Beacon text
-  let beacon = '';
-  if (cfg.beacon && !errors.lat && !errors.lon && !errors.symbol && !errors.comment) {
-    const text = beaconText(cfg);
-    beacon = `${cfg.call || 'N0CALL'}>${firmware().tocall}${cfg.path ? `,${cfg.path}` : ''}:${text}\n`
-      + `${text.length} of 128 characters`;
-  }
-  $('#beacon-preview').textContent = beacon;
-
   // Command preview
   const fw = firmware();
   const label = $('#fw-label');
   label.textContent = state.fw ? `${fw} · ${fw.tocall}` : 'firmware not detected';
   label.classList.toggle('ok', Boolean(state.fw));
   const beaconOnlyAction = v.action === 'beacon';
-  $('#action-beacon').hidden = !cfg.beacon;
-  if (!cfg.beacon && beaconOnlyAction) form.action.value = 'full';
+  $('#action-beacon').hidden = !aprs;
+  if (!aprs && beaconOnlyAction) form.action.value = 'full';
 
   const errs = Object.values(errors);
   if (errs.length) {
     $('#preview').textContent = `Fix first:\n- ${errs.join('\n- ')}`;
     $('#skipped').textContent = '';
   } else if (form.action.value === 'beacon') {
-    $('#preview').textContent = beaconSettings(cfg, fw.tocall).join('\n');
-    $('#skipped').textContent = 'No reset: only the beacon changes.';
+    $('#preview').textContent = beaconSettings(cfg, fw.tocall, { clear: true }).join('\n');
+    $('#skipped').textContent = 'No reset: only the beacons change.';
   } else {
     const p = plan(cfg, fw);
     $('#preview').textContent = p.steps.map(mask).join('\n');
@@ -167,7 +215,7 @@ function render() {
     items.push(cfg.ptext === '%' ? 'No greeting' : `Greeting: ${cfg.ptext || '?'}`);
   }
   items.push((aprs ? `DWAIT ${v.dwaitMs || 0} ms, UIDUPE ${v.uidupe} s, ` : '') + `CD ${String(v.cd).toUpperCase()}`);
-  if (aprs) items.push(cfg.beacon ? `Beacon every ${v.interval} min via ${cfg.path || 'direct'}` : 'No beacon');
+  if (aprs) items.push(...(cfg.slots.length ? cfg.slots.map(describeSlot) : ['No beacons']));
   if (mode !== 'kiss') {
     items.push(cfg.remote ? `Remote control via ${cfg.remote}, password of ${v.remotePass.length} characters`
       : 'No remote control');
@@ -185,6 +233,68 @@ function render() {
   save();
   return { cfg, errors };
 }
+
+const KIND_LABEL = { station: 'this station', object: 'object', repeater: 'repeater', status: 'status' };
+
+function describeSlot(slot) {
+  const what = slot.kind === 'station' ? 'position of this station'
+    : slot.kind === 'status' ? 'status text' : `${KIND_LABEL[slot.kind]} ${slot.name}`;
+  return `Beacon ${slot.n}: ${what}, every ${slot.interval} min via ${slot.path || 'direct'}`;
+}
+
+/** Beacon step: what each slot shows, the previews, the symbols and the map. */
+function renderBeacons(v, cfg, errors) {
+  for (const fs of $$('#slots .slot')) {
+    const n = Number(fs.dataset.slot);
+    const kind = v[slotKey(n, 'kind')];
+    $$('[data-kinds]', fs).forEach((el) => { el.hidden = !el.dataset.kinds.split(' ').includes(kind); });
+    fs.classList.toggle('off', kind === 'off');
+    const tone = v[slotKey(n, 'toneType')];
+    form[slotKey(n, 'tone')].closest('label').hidden ||= !['T', 'C', 'D'].includes(tone);
+    form[slotKey(n, 'tone')].placeholder = tone === 'D' ? '023' : '88.5';
+  }
+  for (const pre of $$('[data-preview]')) pre.textContent = '';
+  for (const slot of cfg.slots) {
+    const pre = slot.n === 1 ? $('#beacon-preview') : $(`[data-preview="${slot.n}"]`);
+    pre.textContent = `${cfg.call || 'N0CALL'}>${firmware().tocall}${slot.path ? `,${slot.path}` : ''}:${slot.text}\n`
+      + `${slot.text.length} of ${BEACON_MAX} characters`;
+  }
+  if (!cfg.beacon || ['lat', 'lon', 'symbol', 'comment'].some((f) => errors[f])) $('#beacon-preview').textContent = '';
+  for (const b of $$('.sym-btn')) {
+    const symbol = form[b.dataset.for].value;
+    const label = document.createElement('span');
+    label.textContent = `${symbol || 'pick'}${symbolName(symbol) ? ` · ${symbolName(symbol)}` : ''}`;
+    b.replaceChildren(symbolIcon(symbol), label);
+  }
+
+  // The map: one marker per beacon with a position; clicks place the one picked
+  const placed = positionSlots(v);
+  const select = $('#place-target');
+  const keep = select.value;
+  select.replaceChildren(...placed.map((n) => {
+    const o = document.createElement('option');
+    o.value = n;
+    o.textContent = n === 1 ? 'beacon 1 (this station)' : `beacon ${n} (${v[slotKey(n, 'name')] || v[slotKey(n, 'kind')]})`;
+    return o;
+  }));
+  if (placed.includes(Number(keep))) select.value = keep;
+  const wrap = $('#map-wrap');
+  const wasHidden = wrap.hidden;
+  wrap.hidden = !placed.length;
+  if (!wrap.hidden && state.step === 3) {
+    if (!map) setTimeout(initMap);
+    else if (wasHidden) setTimeout(() => map.invalidateSize());
+  }
+  updateMarkers();
+}
+
+/** Slots that have a position: 1 when the station beacon is on, objects and repeaters. */
+const positionSlots = (v) => [
+  ...(v.beacon ? [1] : []),
+  ...EXTRA_SLOTS.filter((n) => ['object', 'repeater'].includes(v[slotKey(n, 'kind')])),
+];
+const posInputs = (n) => (n === 1 ? [form.lat, form.lon] : [form[slotKey(n, 'lat')], form[slotKey(n, 'lon')]]);
+const symbolOf = (n) => (n === 1 ? form.symbol : form[slotKey(n, 'symbol')]).value;
 
 function updateButtons(hasErrors = Object.keys(validate(readForm()).errors).length > 0) {
   const connected = Boolean(state.tnc);
@@ -216,11 +326,12 @@ function showStep(n) {
     b.classList.toggle('on', s === n);
     b.classList.toggle('done', s < n);
   });
+  render();
   if (n === 3) {
     initMap();
     map?.invalidateSize();
+    updateMarkers(true);
   }
-  render();
 }
 
 function touchStep(n) {
@@ -244,7 +355,26 @@ $$('.steps button').forEach((b) => b.addEventListener('click', () => {
 form.addEventListener('input', (e) => {
   const name = e.target.name;
   if (name) state.touched.add(Object.keys(INPUT_OF).find((k) => INPUT_OF[k] === name) || name);
-  if (name === 'lat' || name === 'lon') moveMarker();
+  if (name === 'mode') {
+    // SSID, symbol and comment that fit the new mode, unless the user typed their own
+    const changes = modeDefaults(readForm(), state.mode, form.mode.value);
+    for (const [k, val] of Object.entries(changes)) form[k].value = val;
+    state.mode = form.mode.value;
+  }
+  const kind = /^b(\d)kind$/.exec(name || '');
+  if (kind) {
+    const n = Number(kind[1]);
+    const defaults = KIND_DEFAULTS[e.target.value] || {};
+    const known = [SLOT_DEFAULTS, ...Object.values(KIND_DEFAULTS)];
+    for (const [f, val] of Object.entries(defaults)) {
+      const input = form[slotKey(n, f)];
+      if (known.some((d) => String(d[f] ?? '') === input.value)) input.value = val;
+    }
+    if (['object', 'repeater'].includes(e.target.value)) {
+      render();
+      $('#place-target').value = String(n);
+    }
+  }
   render();
 });
 form.addEventListener('submit', (e) => e.preventDefault());
@@ -259,60 +389,81 @@ $('#copy').addEventListener('click', async () => {
 // --- map ----------------------------------------------------------------------------
 
 let map = null;
-let marker = null;
+const markers = new Map(); // slot -> Leaflet marker
 
 function initMap() {
-  if (map || !form.beacon.checked) return;
+  if (map || $('#map-wrap').hidden) return;
   if (!window.L) {
-    $('.map-wrap').classList.add('map-off');
+    $('#map-wrap').classList.add('map-off');
     return;
   }
-  const lat = Number(form.lat.value);
-  const lon = Number(form.lon.value);
-  const has = form.lat.value !== '' && form.lon.value !== '';
-  map = L.map('map').setView(has ? [lat, lon] : [20, 0], has ? 12 : 2);
+  map = L.map('map').setView([20, 0], 2);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18,
     attribution: '&copy; OpenStreetMap contributors',
   }).addTo(map);
-  map.on('click', (e) => setPosition(e.latlng.lat, e.latlng.lng, false));
-  moveMarker();
+  map.on('click', (e) => setPosition(Number($('#place-target').value), e.latlng.lat, e.latlng.lng, false));
+  updateMarkers(true);
 }
 
-function setPosition(lat, lon, center = true) {
-  form.lat.value = lat.toFixed(5);
-  form.lon.value = lon.toFixed(5);
-  state.touched.add('lat');
-  state.touched.add('lon');
-  moveMarker(center);
+function setPosition(n, lat, lon, center = true) {
+  if (!n) return;
+  const [latIn, lonIn] = posInputs(n);
+  latIn.value = lat.toFixed(5);
+  lonIn.value = lon.toFixed(5);
+  state.touched.add(latIn.name);
+  state.touched.add(lonIn.name);
   render();
+  updateMarkers(center);
 }
 
-function moveMarker(center = false) {
+/** Put a marker with its symbol on every beacon that has a valid position. */
+function updateMarkers(center = false) {
   if (!map) return;
-  const lat = Number(form.lat.value);
-  const lon = Number(form.lon.value);
-  if (form.lat.value === '' || form.lon.value === '' || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-  if (marker) {
-    marker.setLatLng([lat, lon]);
-  } else {
-    marker = L.marker([lat, lon]).addTo(map);
-    center = true;
+  const placed = positionSlots(readForm());
+  const points = [];
+  center ||= markers.size === 0; // the first marker brings the map to it
+  for (const n of [1, ...EXTRA_SLOTS]) {
+    const [latIn, lonIn] = posInputs(n);
+    const lat = Number(latIn.value);
+    const lon = Number(lonIn.value);
+    const ok = placed.includes(n) && latIn.value !== '' && lonIn.value !== '' && Math.abs(lat) <= 90
+      && Math.abs(lon) <= 180;
+    let m = markers.get(n);
+    if (!ok) {
+      if (m) m.remove();
+      markers.delete(n);
+      continue;
+    }
+    const html = `<span class="map-sym">${symbolIcon(symbolOf(n), 24).outerHTML}<b>${n}</b></span>`;
+    const icon = L.divIcon({ html, className: '', iconSize: [24, 24], iconAnchor: [12, 12] });
+    if (m) {
+      m.setLatLng([lat, lon]);
+      m.setIcon(icon);
+    } else {
+      m = L.marker([lat, lon], { icon }).addTo(map);
+      markers.set(n, m);
+      m.on('click', () => { $('#place-target').value = String(n); });
+    }
+    points.push([lat, lon]);
   }
-  if (center) map.setView([lat, lon], Math.max(map.getZoom(), 13));
+  if (center && points.length === 1) map.setView(points[0], Math.max(map.getZoom(), 12));
+  else if (center && points.length > 1) map.fitBounds(points, { padding: [30, 30], maxZoom: 14 });
 }
-
-form.beacon.addEventListener('change', () => {
-  if (form.beacon.checked) setTimeout(initMap);
-});
 
 $('#locate').addEventListener('click', () => {
   if (!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(
-    (p) => setPosition(p.coords.latitude, p.coords.longitude),
+    (p) => setPosition(Number($('#place-target').value), p.coords.latitude, p.coords.longitude),
     (e) => alert(`Could not get the location: ${e.message}`),
     { enableHighAccuracy: true, timeout: 15000 },
   );
+});
+
+// Symbol buttons open the picker for their hidden input
+form.addEventListener('click', (e) => {
+  const b = e.target.closest('.sym-btn');
+  if (b) pickSymbol(form[b.dataset.for], () => updateMarkers());
 });
 
 // --- logging ------------------------------------------------------------------------
@@ -499,21 +650,18 @@ $('#to-terminal').addEventListener('click', async () => {
 
 // --- read the TNC into the form -----------------------------------------------------------
 
-const PRESETS = ['/#', '1#', 'S#'];
-
 /** Put values read from a TNC or a backup into the wizard. */
 function applyValues({ values, notes }, source) {
   const merged = { ...readForm(), ...values };
-  if (values.symbol) {
-    merged.symbolPreset = PRESETS.includes(values.symbol) ? values.symbol : 'custom';
-    merged.symbolCustom = values.symbol;
-  }
+  // Slots the TNC does not use are off, not left as they were in the form
+  for (const n of EXTRA_SLOTS) merged[slotKey(n, 'kind')] = values[slotKey(n, 'kind')] || 'off';
   writeForm(merged);
   // Show any problem in what was read right away
   for (const n of [2, 3]) touchStep(n);
-  moveMarker(true); // only if the map exists; step 3 builds it otherwise
   render();
-  const what = MODES[merged.mode].aprs ? (values.beacon ? `, beacon every ${values.interval} min` : ', no beacon') : '';
+  updateMarkers(true); // only if the map exists; step 3 builds it otherwise
+  const count = (values.beacon ? 1 : 0) + EXTRA_SLOTS.filter((n) => merged[slotKey(n, 'kind')] !== 'off').length;
+  const what = MODES[merged.mode].aprs ? (count ? `, ${count} beacon${count > 1 ? 's' : ''}` : ', no beacon') : '';
   log(`Loaded from ${source}: ${MODES[merged.mode].name.toLowerCase()} ${merged.call || ''}${what}`, 'ok');
   for (const note of notes) log(`note: ${note}`, 'err');
   log('Nothing was changed on the TNC. Review the steps, then apply.');
@@ -704,9 +852,10 @@ $('#rc-off').addEventListener('click', async () => {
 $('#do-backup').addEventListener('click', () => downloadBackup($('#tools-log')));
 
 $('#tx-beacon').addEventListener('click', async () => {
-  if (!confirm('Key the transmitter now and send the beacon stored on the TNC?')) return;
+  const n = Number($('#tx-slot').value);
+  if (!confirm(`Key the transmitter now and send beacon ${n} as stored on the TNC?`)) return;
   const ok = await run($('#tools-log'), async (tnc) => {
-    await transmitBeacon(tnc, Number($('#baud').value));
+    await transmitBeacon(tnc, Number($('#baud').value), n);
     return true;
   });
   if (ok) log('Check aprs.fi or a nearby station to see if it was received.', 'ok');

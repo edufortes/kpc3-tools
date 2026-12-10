@@ -54,7 +54,7 @@
       <ol class="steps">
         <li><button data-step="1" class="on">1 · Type</button></li>
         <li><button data-step="2">2 · Station</button></li>
-        <li><button data-step="3">3 · Beacon</button></li>
+        <li><button data-step="3">3 · Beacons</button></li>
         <li><button data-step="4">4 · Review and apply</button></li>
       </ol>
       <button type="button" id="load-tnc" title="Read the TNC's current settings into the form. Changes nothing on the TNC.">Read settings from TNC</button>
@@ -103,7 +103,7 @@
           <div class="fields">
             <label>Callsign (MYCALL)
               <input name="call" placeholder="N0CALL-10" maxlength="9" class="upper">
-              <small>The TNC's callsign with SSID, often -10 for a fill-in, -1 or none for a high site.</small>
+              <small id="call-help">The TNC's callsign with SSID.</small>
             </label>
             <label data-mode="wide digi">Alias (MYALIAS)
               <input name="alias" placeholder="e.g. CITY, empty for none" maxlength="9" class="upper">
@@ -173,54 +173,55 @@
         </div>
 
         <div class="step" data-step="3" hidden>
-          <h2>Position beacon</h2>
-          <p data-mode="digi pbbs kiss" class="muted">The beacon is for the APRS digipeaters (fill-in and wide
-            coverage). This setup sends no beacon: go on to the review.</p>
+          <h2>Beacons</h2>
+          <p data-mode="digi pbbs kiss" class="muted">Beacons are for the APRS digipeaters (fill-in and wide
+            coverage). This setup sends none: go on to the review.</p>
           <div data-mode="fillin wide">
-          <label class="check"><input type="checkbox" name="beacon"> Send an APRS position beacon</label>
-          <div id="beacon-fields" class="fields">
-            <div class="map-wrap">
-              <div id="map" aria-label="Map: click to set the digipeater position"></div>
-              <div class="map-tools">
-                <button type="button" id="locate">Use my location</button>
-                <small>Click the map to set the position.</small>
-              </div>
-            </div>
-            <label>Latitude
-              <input name="lat" type="number" step="0.00001" placeholder="-41.13350">
-              <small>Decimal degrees, south negative.</small>
-            </label>
-            <label>Longitude
-              <input name="lon" type="number" step="0.00001" placeholder="-71.31030">
-              <small>Decimal degrees, west negative.</small>
-            </label>
-            <label>Symbol
-              <select name="symbolPreset">
-                <option value="/#">/# Digipeater (green star)</option>
-                <option value="1#">1# Digipeater with overlay 1 (WIDE1-1 fill-in)</option>
-                <option value="S#">S# Digipeater with overlay S</option>
-                <option value="custom">Other…</option>
-              </select>
-            </label>
-            <label data-symbol-custom hidden>Table and code
-              <input name="symbolCustom" maxlength="2" placeholder="/#">
-            </label>
-            <label class="wide">Comment
-              <input name="comment" maxlength="100">
-              <small id="comment-help"></small>
-            </label>
-            <label>Path
-              <input name="path" class="upper" placeholder="WIDE2-1, empty for direct">
-            </label>
-            <label>Interval (minutes)
-              <input name="interval" type="number" min="1" max="30">
-              <small>1 to 30. 30 is plenty for a fixed station; 10 or more on a busy channel.</small>
-            </label>
-            <div class="wide">
-              <span class="label">Beacon as transmitted</span>
-              <pre id="beacon-preview" class="mono small"></pre>
+          <p class="muted">The TNC has four beacon slots (<code>LT 1</code> to <code>LT 4</code>), each with its own
+            path and interval. Beacon 1 is this station's position. Beacons 2 to 4 can announce a repeater, any
+            other place or thing with its own position (an APRS object), or a status text.</p>
+          <div class="map-wrap" id="map-wrap">
+            <div id="map" aria-label="Map: click to place the selected beacon"></div>
+            <div class="map-tools">
+              <label class="inline">Clicking the map places <select id="place-target"></select></label>
+              <button type="button" id="locate">Use my location</button>
             </div>
           </div>
+
+          <fieldset class="slot" data-slot="1">
+            <legend>Beacon 1 · this station</legend>
+            <label class="check"><input type="checkbox" name="beacon"> Send this station's position</label>
+            <div id="beacon-fields" class="fields">
+              <label>Latitude
+                <input name="lat" type="number" step="0.00001" placeholder="-41.13350">
+                <small>Decimal degrees, south negative.</small>
+              </label>
+              <label>Longitude
+                <input name="lon" type="number" step="0.00001" placeholder="-71.31030">
+                <small>Decimal degrees, west negative.</small>
+              </label>
+              <div class="label-like">Symbol
+                <div class="sym-field"><button type="button" class="sym-btn" data-for="symbol"></button>
+                  <input type="hidden" name="symbol"></div>
+              </div>
+              <label class="wide">Comment
+                <input name="comment" maxlength="100">
+                <small id="comment-help"></small>
+              </label>
+              <label>Path
+                <input name="path" class="upper" placeholder="WIDE2-1, empty for direct">
+              </label>
+              <label>Interval (minutes)
+                <input name="interval" type="number" min="1" max="30">
+                <small>1 to 30. 30 is plenty for a fixed station; 10 or more on a busy channel.</small>
+              </label>
+              <div class="wide">
+                <span class="label">Beacon as transmitted</span>
+                <pre id="beacon-preview" class="mono small"></pre>
+              </div>
+            </div>
+          </fieldset>
+          <div id="slots"></div>
           </div>
         </div>
 
@@ -236,7 +237,8 @@
               <span><strong>Full setup.</strong> Factory reset (<code>RESTORE DEFAULT</code>) and configure from
                 scratch. Wipes the current configuration and PBBS messages.</span></label>
             <label class="check" id="action-beacon"><input type="radio" name="action" value="beacon">
-              <span><strong>Update the beacon only.</strong> No reset, everything else stays as it is.</span></label>
+              <span><strong>Update the beacons only.</strong> No reset: sends the four beacon slots (unused ones are
+                cleared), everything else stays as it is.</span></label>
           </fieldset>
           <div id="backup-gate" class="gate">
             <button type="button" id="gate-backup">Download a backup first</button>
@@ -307,8 +309,11 @@
     <div class="tools">
       <div class="tool">
         <h3>Transmit beacon now</h3>
-        <p>Sends the beacon stored on the TNC (<code>LT 1</code> to <code>LTP 1</code>) once, right now, to
+        <p>Sends a beacon stored on the TNC (<code>LT n</code> to <code>LTP n</code>) once, right now, to
           check that it reaches the network. Nothing in the configuration changes.</p>
+        <label>Beacon <select id="tx-slot">
+          <option value="1">1 · station position</option><option value="2">2</option>
+          <option value="3">3</option><option value="4">4</option></select></label>
         <button type="button" id="tx-beacon" class="primary">Transmit beacon now</button>
       </div>
       <div class="tool">
@@ -387,6 +392,7 @@
 <footer>
   Part of <a href="https://github.com/edufortes/kpc3-tools">kpc3-tools</a>. Works in Chrome, Edge and Opera on desktop
   (Web Serial). Nothing leaves your computer except map tiles.
+  APRS symbols: <a href="https://github.com/hessu/aprs-symbols">aprs.fi symbol set</a> by OH7LZB and contributors.
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>

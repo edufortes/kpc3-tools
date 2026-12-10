@@ -193,14 +193,47 @@ function intIn(value, lo, hi, what) {
 const list = (value) => (Array.isArray(value) ? value : String(value ?? '').split(','))
   .map((s) => s.trim()).filter(Boolean);
 
-// aprs: the APRS digipeaters, which can also send a position beacon
+// aprs: the APRS digipeaters, which can also send beacons. ssid, symbol and
+// comment are filled in when the mode is picked (ssid 0: the plain callsign;
+// APRS SSID recommendations give -1 to -4 to digipeaters)
 export const MODES = {
-  fillin: { name: 'Fill-in digipeater', comment: 'WIDE1-1 Fill-in Digi', aprs: true },
-  wide: { name: 'Wide-area digipeater', comment: 'Wide-area Digi', aprs: true },
-  digi: { name: 'Packet digipeater', aprs: false },
-  pbbs: { name: 'Personal mailbox (PBBS)', aprs: false },
-  kiss: { name: 'KISS TNC', aprs: false },
+  fillin: { name: 'Fill-in digipeater', comment: 'WIDE1-1 Fill-in Digi', aprs: true, ssid: 1, symbol: '1#' },
+  wide: { name: 'Wide-area digipeater', comment: 'Wide-area Digi', aprs: true, ssid: 2, symbol: '/#' },
+  digi: { name: 'Packet digipeater', aprs: false, ssid: 3 },
+  pbbs: { name: 'Personal mailbox (PBBS)', aprs: false, ssid: 0 },
+  kiss: { name: 'KISS TNC', aprs: false, ssid: null },
 };
+
+/** The SSID part of a callsign as a number, 0 when there is none. */
+export const ssidOf = (call) => Number(String(call).split('-')[1] || 0);
+
+/** The callsign with another SSID (0: none). */
+export function withSsid(call, ssid) {
+  const base = String(call).trim().toUpperCase().split('-')[0];
+  return ssid ? `${base}-${ssid}` : base;
+}
+
+/**
+ * Values to change when the mode changes from `from` to `to`: the SSID,
+ * symbol and comment, but only where they still hold the old mode's default
+ * (or nothing), so what the user typed stays.
+ */
+export function modeDefaults(values, from, to) {
+  const a = MODES[from] || {};
+  const b = MODES[to];
+  const out = {};
+  const call = String(values.call || '').trim();
+  if (/^[A-Z0-9]{3,6}(-\d{1,2})?$/i.test(call) && b.ssid !== null && a.ssid !== b.ssid
+    && (!call.includes('-') || ssidOf(call) === a.ssid)) {
+    out.call = withSsid(call, b.ssid);
+  }
+  if (b.aprs) {
+    const defaults = Object.values(MODES);
+    if (!values.comment || defaults.some((m) => m.comment === values.comment)) out.comment = b.comment;
+    if (!values.symbol || defaults.some((m) => m.symbol === values.symbol)) out.symbol = b.symbol;
+  }
+  return out;
+}
 
 export const TEXT_MAX = 127; // PTEXT, RTEXT: longer input is refused ("Input ignored")
 
@@ -241,6 +274,170 @@ export const DEFAULTS = {
   remotePass: '', // never stored
   remotePass2: '',
 };
+
+// --- extra beacons (LT/LTP/BLT slots 2 to 4) ----------------------------------------
+
+/** Slot 1 is the station's position; 2 to 4 can be an object, a repeater or a status. */
+export const EXTRA_SLOTS = [2, 3, 4];
+export const KINDS = {
+  off: 'Off',
+  object: 'Object (a place or a thing, with its own position)',
+  repeater: 'Repeater (voice repeater object, APRS frequency format)',
+  status: 'Status text (no position)',
+};
+export const SLOT_FIELDS = ['kind', 'name', 'lat', 'lon', 'symbol', 'comment', 'path', 'interval', 'freq', 'offset',
+  'toneType', 'tone', 'range'];
+export const slotKey = (n, f) => `b${n}${f}`;
+export const SLOT_DEFAULTS = {
+  kind: 'off', name: '', lat: '', lon: '', symbol: '/r', comment: '', path: '', interval: 10, freq: '', offset: '',
+  toneType: 'T', tone: '', range: '',
+};
+/** Per kind when it is picked: what fits it best. */
+export const KIND_DEFAULTS = {
+  object: { symbol: '\\o', path: 'WIDE2-1', interval: 30 },
+  // APRS frequency spec: repeater objects go direct, every 10 minutes
+  repeater: { symbol: '/r', path: '', interval: 10 },
+  status: { path: 'WIDE2-1', interval: 30 },
+};
+for (const n of EXTRA_SLOTS) for (const f of SLOT_FIELDS) DEFAULTS[slotKey(n, f)] = SLOT_DEFAULTS[f];
+
+export const STATUS_MAX = 62; // APRS status text without a timestamp
+export const BEACON_MAX = 127; // LT n: a longer text is refused ("Input ignored") on 9.1
+
+/** Object name: 1 to 9 printable characters, padded to 9 in the packet. */
+function checkObjectName(value) {
+  const name = String(value ?? '').trim();
+  if (!name) throw new ConfigError('name is needed');
+  if (name.length > 9) throw new ConfigError('name: at most 9 characters');
+  if (!/^[\x20-\x7e]+$/.test(name) || /[*_~]/.test(name)) {
+    throw new ConfigError('name: plain characters only, no * _ or ~');
+  }
+  return name;
+}
+
+/** "146.940MHz T088 -060 R40k" (APRS frequency spec, as in repeater objects). */
+export function repeaterComment({ freq, toneType, tone, offset, range }) {
+  const parts = [`${freq.toFixed(3)}MHz`];
+  if (toneType === 'off') parts.push('Toff');
+  else if (toneType) parts.push(`${toneType}${String(tone).padStart(3, '0')}`);
+  if (offset !== null) parts.push(`${offset < 0 ? '-' : '+'}${String(Math.abs(offset) / 10).padStart(3, '0')}`);
+  if (range !== null) parts.push(`R${String(range).padStart(2, '0')}k`);
+  return parts.join(' ');
+}
+
+/** ";NAME     *111111z" + position: 111111z marks a permanent object. */
+export function objectText(name, lat, lon, symbol, comment) {
+  return `;${name.padEnd(9)}*111111z${aprsLat(lat)}${symbol[0]}${aprsLon(lon)}${symbol[1]}${comment}`;
+}
+
+const numberIn = (value, lo, hi, what) => {
+  const n = Number(value);
+  if (String(value).trim() === '' || !Number.isFinite(n) || n < lo || n > hi) {
+    throw new ConfigError(`${what} must be from ${lo} to ${hi}`);
+  }
+  return n;
+};
+
+function checkSymbol(value) {
+  const s = String(value ?? '');
+  if (s.length !== 2 || !/^[\x21-\x7e]{2}$/.test(s) || !/^[/\\0-9A-Z]/.test(s)) {
+    throw new ConfigError('symbol: table (/ or \\, or an overlay 0-9 A-Z) and code, e.g. /# or 1#');
+  }
+  return s;
+}
+
+/**
+ * One extra slot from the form. Returns { n, kind, text, path, interval } or
+ * null when off; errors go to errors[b<n><field>].
+ */
+function validateSlot(o, n, cfg, errors) {
+  const get = (f) => o[slotKey(n, f)] ?? SLOT_DEFAULTS[f];
+  const kind = get('kind');
+  if (!(kind in KINDS) || kind === 'off') return null;
+  const slot = { n, kind };
+  const field = (f, fn) => {
+    try {
+      slot[f] = fn();
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      errors[slotKey(n, f)] = e.message;
+    }
+  };
+  const comment = String(get('comment') ?? '');
+  field('comment', () => {
+    if (!PRINTABLE_RE.test(comment)) throw new ConfigError('plain printable ASCII only');
+    if (kind === 'status' && !comment.trim()) throw new ConfigError('status text is needed');
+    if (kind === 'status' && comment.length > STATUS_MAX) {
+      throw new ConfigError(`status text: at most ${STATUS_MAX} characters (${comment.length} now)`);
+    }
+    return comment;
+  });
+  if (kind !== 'status') {
+    field('lat', () => {
+      if (String(get('lat')).trim() === '') throw new ConfigError('latitude is needed: click the map');
+      aprsLat(Number(get('lat')));
+      return Number(get('lat'));
+    });
+    field('lon', () => {
+      if (String(get('lon')).trim() === '') throw new ConfigError('longitude is needed: click the map');
+      aprsLon(Number(get('lon')));
+      return Number(get('lon'));
+    });
+    field('symbol', () => checkSymbol(get('symbol')));
+  }
+  if (kind === 'repeater') {
+    field('freq', () => {
+      const f = numberIn(get('freq'), 100, 999.995, 'frequency (MHz)');
+      if (Math.abs(f * 1000 - Math.round(f * 1000)) > 1e-6) throw new ConfigError('frequency: at most 3 decimals');
+      return f;
+    });
+    field('toneType', () => {
+      const t = String(get('toneType'));
+      if (!['', 'off', 'T', 'C', 'D'].includes(t)) throw new ConfigError('unknown tone type');
+      return t;
+    });
+    field('tone', () => {
+      const t = String(get('tone') ?? '').trim();
+      if (!['T', 'C', 'D'].includes(slot.toneType)) return null;
+      if (!t) throw new ConfigError('tone is needed (e.g. 88.5 Hz, or DCS 023)');
+      if (slot.toneType === 'D') {
+        if (!/^[0-7]{3}$/.test(t)) throw new ConfigError('DCS code: 3 octal digits, e.g. 023');
+        return t;
+      }
+      return String(Math.floor(numberIn(t, 67, 254.1, 'CTCSS tone (Hz)'))).padStart(3, '0');
+    });
+    field('offset', () => {
+      const v = String(get('offset') ?? '').trim();
+      if (v === '') return null;
+      const k = numberIn(v, -9990, 9990, 'offset (kHz)');
+      if (!Number.isInteger(k) || k % 10) throw new ConfigError('offset: whole kHz, a multiple of 10');
+      return k;
+    });
+    field('range', () => (String(get('range') ?? '').trim() === '' ? null : intIn(get('range'), 1, 99, 'range (km)')));
+    field('name', () => checkObjectName(String(get('name') ?? '').trim() || (slot.freq ? slot.freq.toFixed(3) : '')));
+  } else if (kind === 'object') {
+    field('name', () => checkObjectName(get('name')));
+  }
+  field('path', () => {
+    const hops = list(get('path')).map((p) => checkCall(p, 'path hop'));
+    if (hops.length > 8) throw new ConfigError('at most 8 hops');
+    return hops.join(',');
+  });
+  field('interval', () => intIn(get('interval'), 1, 30, 'interval (minutes)'));
+  if (Object.keys(errors).some((k) => k.startsWith(`b${n}`))) return null;
+
+  if (kind === 'status') {
+    slot.text = `>${comment}`;
+  } else {
+    const parts = kind === 'repeater' ? [repeaterComment(slot), comment.trim()].filter(Boolean).join(' ') : comment;
+    slot.text = objectText(slot.name, slot.lat, slot.lon, slot.symbol, parts);
+    if (slot.name === cfg.call) errors[slotKey(n, 'name')] = 'the object name must differ from the callsign';
+  }
+  if (slot.text.length > BEACON_MAX) {
+    errors[slotKey(n, 'comment')] = `beacon too long (${slot.text.length} > ${BEACON_MAX} characters), shorten the comment`;
+  }
+  return slot;
+}
 
 // --- remote control ------------------------------------------------------------------
 
@@ -349,13 +546,7 @@ export function validate(input) {
       aprsLon(Number(o.lon));
       return Number(o.lon);
     });
-    field('symbol', () => {
-      const s = String(o.symbol);
-      if (s.length !== 2 || !PRINTABLE_RE.test(s)) {
-        throw new ConfigError('symbol must be 2 characters (table + code), e.g. /# or 1#');
-      }
-      return s;
-    });
+    field('symbol', () => checkSymbol(o.symbol));
     field('comment', () => {
       const c = String(o.comment ?? '') || MODES[cfg.mode].comment;
       if (!PRINTABLE_RE.test(c)) throw new ConfigError('comment must be plain printable ASCII');
@@ -369,7 +560,19 @@ export function validate(input) {
     field('interval', () => intIn(o.interval, 1, 30, 'beacon interval (minutes)'));
     if (!errors.lat && !errors.lon && !errors.symbol && !errors.comment) {
       const len = beaconText(cfg).length;
-      if (len > 128) errors.comment = `beacon text too long (${len} > 128 characters), shorten the comment`;
+      if (len > BEACON_MAX) errors.comment = `beacon text too long (${len} > ${BEACON_MAX} characters), shorten the comment`;
+    }
+  }
+
+  // The beacons that will be sent: slot 1 the station, 2 to 4 the extras
+  cfg.slots = [];
+  if (MODES[mode].aprs) {
+    if (cfg.beacon && !['lat', 'lon', 'symbol', 'comment', 'path', 'interval'].some((f) => errors[f])) {
+      cfg.slots.push({ n: 1, kind: 'station', text: beaconText(cfg), path: cfg.path, interval: cfg.interval });
+    }
+    for (const n of EXTRA_SLOTS) {
+      const slot = validateSlot(o, n, cfg, errors);
+      if (slot) cfg.slots.push(slot);
     }
   }
   return { cfg, errors };
@@ -428,15 +631,26 @@ export function beaconText(cfg) {
   return `!${aprsLat(cfg.lat)}${table}${aprsLon(cfg.lon)}${code}${cfg.comment}`;
 }
 
-/** LT/LTP/BLT location beacon: unlike BTEXT, LTP sets the APRS destination and path. */
-export function beaconSettings(cfg, toCall) {
-  return [
-    'BEACON EVERY 0',
-    'BTEXT %',
-    `LT 1 ${beaconText(cfg)}`,
-    `LTP 1 ${toCall}` + (cfg.path ? ` VIA ${cfg.path}` : ''),
-    `BLT 1 EVERY 00:${String(cfg.interval).padStart(2, '0')}:00`,
-  ];
+const hms = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}:00`;
+
+/**
+ * LT/LTP/BLT beacons: unlike BTEXT, LTP sets the APRS destination and path.
+ * clear: also switch off and empty the unused slots (when only the beacons
+ * change on a running TNC; after a factory reset they are empty anyway).
+ */
+export function beaconSettings(cfg, toCall, { clear = false } = {}) {
+  const cmds = ['BEACON EVERY 0', 'BTEXT %'];
+  for (const n of [1, ...EXTRA_SLOTS]) {
+    const slot = cfg.slots.find((s) => s.n === n);
+    if (slot) {
+      cmds.push(`LT ${n} ${slot.text}`, `LTP ${n} ${toCall}` + (slot.path ? ` VIA ${slot.path}` : ''),
+        `BLT ${n} EVERY ${hms(slot.interval)}`);
+    } else if (clear) {
+      // 9.1 refuses "LTP n %": GPS is the factory value
+      cmds.push(`BLT ${n} EVERY 00:00:00`, `LT ${n} %`, `LTP ${n} GPS`);
+    }
+  }
+  return cmds;
 }
 
 function digiSettings(cfg) {
@@ -472,7 +686,7 @@ const SETTINGS = {
 
 export function modeSettings(cfg, toCall) {
   let cmds = SETTINGS[cfg.mode](cfg);
-  if (cfg.beacon) cmds = cmds.filter((c) => !c.startsWith('BEACON')).concat(beaconSettings(cfg, toCall));
+  if (cfg.slots?.length) cmds = cmds.filter((c) => !c.startsWith('BEACON')).concat(beaconSettings(cfg, toCall));
   if (cfg.remote) cmds = cmds.concat(remoteSettings(cfg.remote, cfg.remotePass));
   return commonSettings(cfg).concat(cmds);
 }
@@ -571,30 +785,79 @@ export function formFromDisplay(display) {
   // 30 is the firmware default: leave the box empty for it
   if (txdelay !== null) values.txdelay = txdelay === '30' ? '' : Number(txdelay);
 
-  // Beacon: LT 1 "!DDMM.mmN/DDDMM.mmE#comment", LTP 1 "APN391 VIA WIDE2-1", BLT 1 "EVERY 00:30:00"
-  const lt = (s['LT 1'] || '').trim();
-  const pos = /^[!=](\d{4}\.\d{2}[NS])(.)(\d{5}\.\d{2}[EW])(.)(.*)$/.exec(lt);
-  const every = /EVERY\s+(\d+):(\d+):(\d+)/.exec(s['BLT 1'] || '');
-  const minutes = every ? Math.round((Number(every[1]) * 3600 + Number(every[2]) * 60 + Number(every[3])) / 60) : 0;
-  if (pos) {
-    values.beacon = minutes > 0;
-    values.lat = fromAprs(pos[1]);
-    values.lon = fromAprs(pos[3]);
-    values.symbol = pos[2] + pos[4];
-    values.comment = pos[5];
-    const via = /\bVIA\s+(.*)$/i.exec(norm(s['LTP 1'] || ''));
-    values.path = via ? via[1].replace(/\s+/g, '') : '';
-    if (minutes) values.interval = minutes;
-    if (!minutes) notes.push('LT 1 holds a position but BLT 1 does not send it: beacon left off');
-    if (minutes > 30) notes.push(`beacon interval on the TNC is ${minutes} min; this page allows 1 to 30`);
-  } else {
-    values.beacon = false;
-    if (lt) notes.push(`LT 1 is not a plain position beacon, not loaded: ${lt}`);
-  }
+  // Beacons: LT n "!DDMM.mmN/DDDMM.mmE#comment" (or an object or status),
+  // LTP n "APN391 VIA WIDE2-1", BLT n "EVERY 00:30:00"
+  for (const n of [1, ...EXTRA_SLOTS]) readSlot(s, n, values, notes);
   if (/^EVERY\s+[1-9]/.test(norm(s.BEACON || '')) && norm(s.BTEXT || '')) {
     notes.push('a BTEXT beacon is active; a setup from this page replaces it with the LT beacon');
   }
   return { values, notes };
+}
+
+const POS = '(\\d{4}\\.\\d{2}[NS])(.)(\\d{5}\\.\\d{2}[EW])(.)';
+const STATION_RE = new RegExp(`^[!=]${POS}(.*)$`);
+const OBJECT_RE = new RegExp(`^;(.{9})[*_]\\d{6}[zh/]${POS}(.*)$`);
+
+/** Split a repeater object comment back into its fields; null if it is not one. */
+export function parseRepeater(comment) {
+  const tokens = comment.trim().split(/\s+/);
+  const f = /^(\d{3}\.\d{3})MHz$/i.exec(tokens[0] || '');
+  if (!f) return null;
+  const out = { freq: Number(f[1]), toneType: '', tone: '', offset: '', range: '' };
+  let i = 1;
+  for (; i < tokens.length; i++) {
+    const t = tokens[i];
+    let m;
+    if (/^toff$/i.test(t)) out.toneType = 'off';
+    else if ((m = /^([TCD])(\d{3})$/i.exec(t)) && !out.toneType) {
+      out.toneType = m[1].toUpperCase();
+      out.tone = m[1].toUpperCase() === 'D' ? m[2] : String(Number(m[2]));
+    } else if ((m = /^([+-])(\d{3})$/.exec(t)) && out.offset === '') out.offset = Number(`${m[1]}${Number(m[2]) * 10}`);
+    else if ((m = /^R(\d{2,3})k$/i.exec(t)) && out.range === '') out.range = Number(m[1]);
+    else break;
+  }
+  out.comment = tokens.slice(i).join(' ');
+  return out;
+}
+
+function readSlot(s, n, values, notes) {
+  const lt = (s[`LT ${n}`] || '').trim();
+  const every = /EVERY\s+(\d+):(\d+):(\d+)/.exec(s[`BLT ${n}`] || '');
+  const minutes = every ? Math.round((Number(every[1]) * 3600 + Number(every[2]) * 60 + Number(every[3])) / 60) : 0;
+  const via = /\bVIA\s+(.*)$/i.exec(norm(s[`LTP ${n}`] || ''));
+  const path = via ? via[1].replace(/\s+/g, '') : '';
+  if (n === 1) values.beacon = false;
+  if (!lt) return;
+  const station = STATION_RE.exec(lt);
+  const object = OBJECT_RE.exec(lt);
+  const put = (v) => {
+    for (const [k, val] of Object.entries(v)) values[n === 1 ? k : slotKey(n, k)] = val;
+  };
+  if (minutes > 30) notes.push(`beacon ${n}: interval on the TNC is ${minutes} min; this page allows 1 to 30`);
+  if (!minutes) notes.push(`LT ${n} holds a beacon but BLT ${n} does not send it: left off`);
+  const timing = { path, ...(minutes && minutes <= 30 ? { interval: minutes } : {}) };
+  if (n === 1) {
+    if (!station) {
+      notes.push(`LT 1 is not a plain position beacon, not loaded: ${lt}`);
+      return;
+    }
+    put({ lat: fromAprs(station[1]), lon: fromAprs(station[3]), symbol: station[2] + station[4], comment: station[5],
+      ...timing });
+    values.beacon = minutes > 0;
+    return;
+  }
+  const on = minutes > 0;
+  if (object) {
+    const base = { name: object[1].trim(), lat: fromAprs(object[2]), lon: fromAprs(object[4]),
+      symbol: object[3] + object[5], ...timing };
+    const rpt = parseRepeater(object[6]);
+    if (rpt) put({ kind: on ? 'repeater' : 'off', ...base, ...rpt });
+    else put({ kind: on ? 'object' : 'off', ...base, comment: object[6] });
+  } else if (lt.startsWith('>')) {
+    put({ kind: on ? 'status' : 'off', comment: lt.slice(1), ...timing });
+  } else {
+    notes.push(`LT ${n} is not an object or a status text, not loaded: ${lt}`);
+  }
 }
 
 // --- restore (mirrors kpc3-backup.py) -------------------------------------------------

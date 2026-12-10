@@ -18,7 +18,9 @@ import { chromium } from 'playwright-core';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(web, 'docs', 'screenshots');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' };
+const TYPES = {
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
+};
 
 // A small static server for the page (modules and Web Serial need http://localhost)
 const server = http.createServer((req, res) => {
@@ -106,8 +108,25 @@ await page.fill('[name=remotePass2]', 'a long random remote password here');
 await shot('setup-station.png', { fullPage: true });
 
 await page.click('[data-step="3"]');
+// Beacons 2 to 4: a repeater, an object and a status text near the sample position
+await page.selectOption('[name=b2kind]', 'repeater');
+for (const [k, v] of Object.entries({ b2freq: '439.250', b2offset: '-7600', b2tone: '67', b2range: '30',
+  b2lat: '50.11334', b2lon: '8.73276', b2comment: 'Net Wed 20h' })) await page.fill(`[name=${k}]`, v);
+await page.selectOption('[name=b3kind]', 'object');
+for (const [k, v] of Object.entries({ b3name: 'Clubhouse', b3lat: '50.08691', b3lon: '8.62701',
+  b3comment: 'Meets Fridays' })) await page.fill(`[name=${k}]`, v);
+await page.click('[data-for=b3symbol]');
+await page.click('.sym-list button:has-text("Campground")');
+await page.selectOption('[name=b4kind]', 'status');
+await page.fill('[name=b4comment]', 'Fill-in digi, 12 V battery');
+await page.evaluate(() => window.scrollTo(0, 0));
 await page.waitForTimeout(2500); // map tiles
 await shot('setup-beacon.png', { fullPage: true });
+await page.click('[data-for=symbol]');
+await page.waitForTimeout(300);
+await page.locator('.sym-dialog').screenshot({ path: path.join(out, 'symbols.png') });
+console.log('wrote symbols.png');
+await page.keyboard.press('Escape');
 
 await page.click('[data-step="4"]');
 await page.check('#gate-ok');

@@ -22,9 +22,13 @@ Command-line tools to factory-reset, configure, back up, restore and set the clo
 the same from a browser (Chrome, Edge or Opera on desktop, through the Web
 Serial API), with nothing to install:
 
-- a setup wizard for the fill-in and wide-coverage APRS digipeaters (with a
-  position beacon picked on a map), the packet digipeater, the PBBS and KISS,
-  with optional remote control, showing the exact commands before sending them;
+- a setup wizard for the fill-in and wide-coverage APRS digipeaters, the
+  packet digipeater, the PBBS and KISS, with optional remote control, showing
+  the exact commands before sending them; picking the type fills in a fitting
+  SSID, symbol and beacon comment;
+- up to four beacons placed on a map with symbols from a picker: the station's
+  position, plus APRS objects, repeater objects (frequency, tone, offset,
+  range) or status texts;
 - **read settings from TNC**, to load a running configuration into the wizard;
 - backup and restore (same file format as `kpc3-backup.py`, with a read-back
   check after the restore), clock, remote control, and **transmit beacon now**

@@ -79,6 +79,16 @@ test('beacon only, transmit beacon now, backup', async () => {
   }]);
   assert.equal(fake.values.UNPROTO, 'CQ');
   assert.equal(fake.values.CR, 'ON');
+  // an object in slot 3, then sent on its own
+  const obj = validate({ mode: 'wide', call: 'N0CALL-10', beacon: true, lat: 1, lon: 2, b3kind: 'object',
+    b3name: 'Club', b3lat: 1.5, b3lon: 2.5, b3symbol: '/;', b3interval: 30 }).cfg;
+  await beaconOnly(tnc, obj, 9600);
+  assert.equal(fake.multi['LT 3'], ';Club     *111111z0130.00N/00230.00E;');
+  assert.equal(fake.multi['LT 2'], '');
+  assert.equal(fake.multi['BLT 2'], 'EVERY 00:00:00');
+  assert.equal(await transmitBeacon(tnc, 9600, 3), true);
+  assert.equal(fake.transmitted[1].text, ';Club     *111111z0130.00N/00230.00E;');
+  assert.equal(fake.transmitted[1].to, 'APN391');
   const { filename, text } = await backup(tnc, 9600);
   assert.match(filename, /^kantronics-KPC3P-9\.1-\d{4}-\d{2}-\d{2}\.txt$/);
   assert.match(text, /^# MODEL KPC3P\n# VERSION 9\.1\n# DATE /);

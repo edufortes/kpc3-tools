@@ -160,7 +160,10 @@ export class FakeTNC {
     if (['LT', 'LTP', 'BLT'].includes(name) && value) {
       const [, slot, rest] = /^([1-4])(?: (.*))?$/.exec(value) || [];
       if (!slot) return reply('?bad');
-      this.multi[`${name} ${slot}`] = rest || '';
+      // Like 9.1: LTP cannot be cleared with %, and LT takes at most 127 characters
+      if (name === 'LTP' && rest === '%') return reply('EH?');
+      if (name === 'LT' && rest && rest.length > 127) return reply('Input ignored');
+      this.multi[`${name} ${slot}`] = rest && rest !== '%' ? rest : '';
       return reply('');
     }
     if (name === 'DAYTIME') {

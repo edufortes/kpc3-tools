@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import {
   Firmware, aprsLat, aprsLon, commandsFor, displayParams, callOf, formFromDisplay, mask, parseVersionModel, readBackup,
   restorePlan, defaultPtext, modeSettings, nextSsid, remoteSettings, weakPassword, parse, parseBanner, parseVersion, plan, tocall,
-  validate,
+  validate, beaconSettings, modeDefaults, parseRepeater, repeaterComment,
 } from '../js/kpc3.js';
 
 const ok = (input) => {
@@ -232,4 +232,80 @@ test('reads the 9.1 factory state as nothing set up', () => {
   assert.equal(pbbs.values.mode, 'pbbs');
   assert.equal(pbbs.values.pbbsCall, 'N0CALL-1');
   assert.equal(callOf('disabled'), '');
+});
+
+const SLOTS = {
+  mode: 'wide', call: 'N0CALL-2', beacon: true, lat: 50.1, lon: 8.68, comment: 'Wide-area Digi',
+  b2kind: 'repeater', b2freq: '146.94', b2offset: '-600', b2toneType: 'T', b2tone: '88.5', b2range: 40, b2lat: 50.2,
+  b2lon: 8.7, b2symbol: '/r', b2path: '', b2interval: 10, b2comment: 'Net Wed 20h',
+  b3kind: 'object', b3name: 'Club', b3lat: 50, b3lon: 8.5, b3symbol: '/;', b3path: 'WIDE2-1', b3interval: 30,
+  b4kind: 'status', b4comment: 'Fill-in digi on battery', b4path: 'WIDE2-1', b4interval: 30,
+};
+
+test('four beacon slots: station, repeater, object, status', () => {
+  const { cfg, errors } = validate(SLOTS);
+  assert.deepEqual(errors, {});
+  assert.deepEqual(cfg.slots.map((s) => s.kind), ['station', 'repeater', 'object', 'status']);
+  const cmds = beaconSettings(cfg, 'APN391');
+  assert.ok(cmds.includes('LT 2 ;146.940  *111111z5012.00N/00842.00Er146.940MHz T088 -060 R40k Net Wed 20h'));
+  assert.ok(cmds.includes('LTP 2 APN391'));
+  assert.ok(cmds.includes('BLT 2 EVERY 00:10:00'));
+  assert.ok(cmds.includes('LT 3 ;Club     *111111z5000.00N/00830.00E;'));
+  assert.ok(cmds.includes('LT 4 >Fill-in digi on battery'));
+  assert.ok(modeSettings(cfg, 'APN391').includes('BLT 4 EVERY 00:30:00'));
+});
+
+test('beacons only: unused slots are cleared', () => {
+  const { cfg } = validate({ ...SLOTS, beacon: false, b2kind: 'off', b4kind: 'off' });
+  const cmds = beaconSettings(cfg, 'APN391', { clear: true });
+  for (const n of [1, 2, 4]) {
+    assert.ok(cmds.includes(`BLT ${n} EVERY 00:00:00`) && cmds.includes(`LT ${n} %`) && cmds.includes(`LTP ${n} GPS`));
+  }
+  assert.ok(cmds.some((c) => c.startsWith('LT 3 ;Club')));
+  // a full setup does not clear: the factory reset already did
+  assert.ok(!beaconSettings(cfg, 'APN391').includes('LT 1 %'));
+});
+
+test('beacon slot errors', () => {
+  const { errors } = validate({ ...SLOTS, b2freq: '', b3name: '', b3lat: '', b4comment: 'x'.repeat(63),
+    b2toneType: 'D', b2tone: '89' });
+  assert.match(errors.b2freq, /frequency/);
+  assert.match(errors.b2tone, /octal/);
+  assert.match(errors.b3name, /needed/);
+  assert.match(errors.b3lat, /latitude/);
+  assert.match(errors.b4comment, /62/);
+  // no beacons in the non-APRS modes
+  assert.deepEqual(validate({ ...SLOTS, mode: 'digi' }).cfg.slots, []);
+});
+
+test('repeater comment and its parsing', () => {
+  const c = repeaterComment({ freq: 439.25, toneType: 'C', tone: '067', offset: -7600, range: 30 });
+  assert.equal(c, '439.250MHz C067 -760 R30k');
+  assert.deepEqual(parseRepeater(`${c} Net Wed`), {
+    freq: 439.25, toneType: 'C', tone: '67', offset: -7600, range: 30, comment: 'Net Wed',
+  });
+  assert.equal(repeaterComment({ freq: 145.5, toneType: 'off', offset: 0, range: null }), '145.500MHz Toff +000');
+  assert.equal(parseRepeater('just a comment'), null);
+});
+
+test('slots read back from DISPLAY', () => {
+  const { cfg } = validate(SLOTS);
+  const display = ['MYCALL   N0CALL-2', 'UIDIGI   ON WIDE1-1', 'LT', ...cfg.slots.map((s) => `${s.n} ${s.text}`),
+    'LTP', ...cfg.slots.map((s) => `${s.n} APN391${s.path ? ` VIA ${s.path}` : ''}`),
+    'BLT', ...cfg.slots.map((s) => `${s.n} EVERY 00:${String(s.interval).padStart(2, '0')}:00`)].join('\n');
+  const { values } = formFromDisplay(display);
+  const again = validate({ ...values, mode: 'wide' }).cfg;
+  assert.deepEqual(again.slots.map((s) => s.text), cfg.slots.map((s) => s.text));
+  assert.equal(values.b2kind, 'repeater');
+  assert.equal(values.b3name, 'Club');
+  assert.equal(values.b4kind, 'status');
+});
+
+test('mode change fills in SSID, symbol and comment unless changed by hand', () => {
+  assert.deepEqual(modeDefaults({ call: 'N0CALL', comment: '', symbol: '' }, 'kiss', 'fillin'),
+    { call: 'N0CALL-1', comment: 'WIDE1-1 Fill-in Digi', symbol: '1#' });
+  assert.deepEqual(modeDefaults({ call: 'N0CALL-1', comment: 'WIDE1-1 Fill-in Digi', symbol: '1#' }, 'fillin', 'wide'),
+    { call: 'N0CALL-2', comment: 'Wide-area Digi', symbol: '/#' });
+  assert.deepEqual(modeDefaults({ call: 'N0CALL-7', comment: 'My digi', symbol: '/r' }, 'fillin', 'wide'), {});
+  assert.deepEqual(modeDefaults({ call: 'N0CALL-2' }, 'wide', 'pbbs'), { call: 'N0CALL' });
 });

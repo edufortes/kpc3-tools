@@ -111,13 +111,27 @@ visits, except passwords.
 | **Personal mailbox (PBBS)** | Mailbox stations connect to over the air | `kpc3-setup.py pbbs` |
 | **KISS TNC** | Modem for Dire Wolf, APRX, Xastir, `kissattach`, Winlink clients | `kpc3-setup.py kiss` |
 
+Picking a type fills in what usually goes with it, as long as the field still
+holds the previous type's value (or nothing), so whatever you typed stays:
+
+| Type | SSID | Symbol | Beacon comment |
+|---|---|---|---|
+| Fill-in | `-1` | `1#` (digipeater, overlay 1) | `WIDE1-1 Fill-in Digi` |
+| Wide coverage | `-2` | `/#` (digipeater) | `Wide-area Digi` |
+| Packet digipeater | `-3` | | |
+| PBBS | none (the mailbox gets the next SSID) | | |
+| KISS | unchanged | | |
+
+The APRS SSID recommendations give `-1` to `-4` to digipeaters; change the SSID
+to the one your station uses.
+
 ### 2. Station
 
 ![Station step of a wide-coverage digi, with remote control](docs/screenshots/setup-station.png)
 
 | Field | Modes | Default | Notes |
 |---|---|---|---|
-| Callsign (`MYCALL`) | all | | With SSID, e.g. `N0CALL-10` |
+| Callsign (`MYCALL`) | all | SSID of the type | With SSID, e.g. `N0CALL-1` |
 | Alias (`MYALIAS`) | wide, packet digi | none | A second name to route through, e.g. a place name |
 | Trap paths | wide | `WIDE3-3,WIDE3-2` | Up to 3; repeated once and marked used |
 | `DWAIT` (ms) | fill-in, wide | 0 | 0 to 2550 in 10 ms steps; a fill-in may wait 100-300 ms |
@@ -141,25 +155,74 @@ under 20 characters the page warns: each login sends some of its characters in
 the clear, as amateur radio may not be encrypted. The login itself is described
 in the main [README](../README.md#remote-control---remote-remote-mode).
 
-### 3. Beacon
+### 3. Beacons
 
-![Beacon step with the map](docs/screenshots/setup-beacon.png)
+![Beacons step: the station, a repeater, an object and a status text](docs/screenshots/setup-beacon.png)
 
 Only for the APRS digipeaters (fill-in and wide); the other modes send none.
+The TNC has four beacon slots (`LT 1` to `LT 4`), each with its own text,
+destination and path (`LTP n`) and interval (`BLT n`). They use `LT`, not
+`BTEXT`, so every beacon gets the proper APRS destination: the Kantronics
+tocall for the firmware found (`APN383` on 8.3, `APN390` on 9.0N, `APN391` on
+9.1).
+
+| Beacon | What it can be |
+|---|---|
+| 1 | This station's position |
+| 2 to 4 | Off, an **object**, a **repeater** or a **status text** |
+
+One map holds a marker for every beacon with a position, showing its symbol
+and number. **Clicking the map places** the beacon picked next to the map
+(picking a kind of object switches it there; clicking a marker picks it too).
+**Use my location** places it at the browser's location.
+
+**Symbols** come from a picker, as on aprs.fi: a list of the common ones with
+their names (digipeater, fill-in, repeater, EchoLink, IRLP, iGate, house,
+weather station, ...), and the full primary (`/`) and alternate (`\`) tables,
+with an overlay character (0-9, A-Z) for the alternate one. The images are the
+[aprs.fi symbol set](https://github.com/hessu/aprs-symbols) by OH7LZB and
+contributors.
+
+![The symbol picker](docs/screenshots/symbols.png)
+
+**Beacon 1, this station:**
 
 | Field | Default | Notes |
 |---|---|---|
-| Position | | Click the map, **Use my location**, or type decimal degrees (south and west negative) |
-| Symbol | `/#` digipeater | `1#` is the WIDE1-1 fill-in overlay, `S#` another overlay, or any table and code |
-| Comment | `WIDE1-1 Fill-in Digi` / `Wide-area Digi` | Printable ASCII; the whole beacon is at most 128 characters |
+| Position | | Map, **Use my location**, or decimal degrees (south and west negative) |
+| Symbol | of the type: `1#` or `/#` | |
+| Comment | of the type | Printable ASCII |
 | Path | `WIDE2-1` | Empty for direct |
 | Interval | 30 min | 1 to 30 |
 
-**Beacon as transmitted** shows the packet as other stations will see it, e.g.
-`N0CALL-10>APN391,WIDE2-1:!5006.00N/00840.80E#Wide-area Digi`. The beacon uses
-the location-text slots `LT 1` / `LTP 1` / `BLT 1`, not `BTEXT`, so it gets
-the proper APRS destination: the Kantronics tocall for the firmware found
-(`APN383` on 8.3, `APN390` on 9.0N, `APN391` on 9.1).
+**Object:** a place or a thing with its own position, e.g. a club station, a
+net's meeting point or an event. Name (1 to 9 characters, shown on maps),
+position, symbol, comment, path (`WIDE2-1`) and interval (30 min). Sent as a
+permanent APRS object: `;Clubhouse*111111z5005.21N/00837.62E;Meets Fridays`.
+
+**Repeater:** a voice repeater object in the APRS frequency format, which
+APRS radios (Kenwood, Yaesu) show with a button to tune to it.
+
+| Field | Notes | In the packet |
+|---|---|---|
+| Frequency | 100 to 999.995 MHz | `146.940MHz` |
+| Tone | CTCSS on access (`T`), tone squelch both ways (`C`), DCS (`D`), no tone (`Toff`) or not given | `T088`, `C067`, `D023` |
+| Offset | kHz, e.g. -600, +5000; 0 for simplex; empty to leave out | `-060` (10 kHz steps) |
+| Range | km, 1 to 99, optional | `R40k` |
+| Name | Up to 9 characters; empty: the frequency, as the spec suggests | `146.940` |
+| Comment | After the fields above, e.g. a net time | |
+
+Repeater objects go direct (no path) every 10 minutes by default, as the APRS
+frequency spec recommends. Example:
+`;146.940  *111111z5012.00N/00842.00Er146.940MHz T088 -060 R40k Net Wed 20h`.
+
+**Status text:** up to 62 characters without a position, e.g. a net time or
+what powers the digi: `>Fill-in digi, 12 V battery`.
+
+Every beacon shows **Beacon as transmitted**, as other stations will see it,
+with its length: the TNC takes at most 127 characters per `LT` text. Beacons
+with the same interval go out together; that is fine for a few packets, but
+on a busy channel give them different intervals.
 
 ### 4. Review and apply
 
@@ -171,9 +234,11 @@ The summary lists what the TNC will do. Two actions:
   current configuration and the PBBS messages, so it is only enabled after
   **Download a backup first** or ticking that no backup is needed, and asks
   once more before it starts.
-- **Update the beacon only** (APRS digipeaters with a beacon): sends only the
-  beacon commands to the running TNC, no reset. It warns if the TNC's `MYCALL`
-  is not the one in the form.
+- **Update the beacons only** (APRS digipeaters): sends only the four beacon
+  slots to the running TNC, no reset. Slots that are off are cleared on the
+  TNC (`BLT n EVERY 00:00:00`, `LT n %`, `LTP n GPS`, the factory value: 9.1
+  refuses `LTP n %`). It warns if the TNC's `MYCALL` is not the one in the
+  form.
 
 A full setup runs the same sequence as `kpc3-setup.py`, shown step by step in
 **Progress**:
@@ -211,8 +276,9 @@ control is on.
 | `PBBS 0` | `MONITOR ON`, `MRPT ON` | | |
 | `UIDUPE 30` (9.x) | `PBBS 0`, `UIDUPE 30` (9.x) | | |
 
-With a beacon, `BEACON EVERY 0` is followed by `BTEXT %`, `LT 1 <beacon>`,
-`LTP 1 <tocall> VIA <path>` and `BLT 1 EVERY 00:<interval>:00`. KISS sends no
+With beacons, `BEACON EVERY 0` is followed by `BTEXT %` and, for every beacon
+`n` that is on, `LT n <text>`, `LTP n <tocall> VIA <path>` (or just
+`<tocall>` for direct) and `BLT n EVERY 00:<interval>:00`. KISS sends no
 mode settings. The reasons behind each setting are in the main
 [README](../README.md#kpc3-setuppy-setup-modes).
 
@@ -233,13 +299,15 @@ setup is recognised in this order:
 Then the callsign, alias, trap paths (the `UIDIGI` calls other than WIDE1-1),
 `DWAIT`, `UIDUPE`, `CD`, `TXDELAY` (left empty when it is the default 30), the
 PBBS settings (a greeting equal to the default one stays implicit, so it
-follows a changed callsign) and the beacon from `LT 1`, `LTP 1` and `BLT 1`
-(position, symbol, comment, path, interval). `MYREMOTE` is read back, the
+follows a changed callsign) and the four beacons from `LT`, `LTP` and `BLT`:
+the station's position in slot 1, and objects, repeaters (with frequency,
+tone, offset and range taken apart again) and status texts in slots 2 to 4.
+A slot with a text that `BLT` does not send is read as off. `MYREMOTE` is read back, the
 password is not: type it again to keep remote control in a new setup.
 
 Notes in the log point out what could not be loaded: a TNC that is none of the
-above, an `LT 1` that is not a plain position, a beacon interval over 30
-minutes, an active `BTEXT` beacon that a setup replaces. A TNC in NEWUSER mode
+above, an `LT 1` that is not a plain position, an `LT 2` to `4` that is not
+an object or a status text, a beacon interval over 30 minutes, an active `BTEXT` beacon that a setup replaces. A TNC in NEWUSER mode
 is refused with a pointer to the banner.
 
 So a running digi can be loaded, changed (say its `DWAIT`) and set up again, or
@@ -270,11 +338,12 @@ Messages of these tools appear in the log at the top of the tab.
 
 ### Transmit beacon now
 
-Sends the beacon stored on the TNC (`LT 1`, to the `LTP 1` destination and
-path) once, right away, to check that it reaches the network (look on aprs.fi
-or at a nearby station). The firmware has no command for this, so the page:
+Sends one of the beacons stored on the TNC (pick 1 to 4: `LT n`, to the
+`LTP n` destination and path) once, right away, to check that it reaches the
+network (look on aprs.fi or at a nearby station). The firmware has no command
+for this, so the page:
 
-1. reads `LT 1` and `LTP 1` and checks `XMITOK` is on;
+1. reads `LT n` and `LTP n` and checks `XMITOK` is on;
 2. saves `UNPROTO` and `CR`, sets `UNPROTO` to the beacon's destination and
    path and `CR OFF` (so no carriage return is added to the packet);
 3. sends `K` (`CONVERS`, converse mode), the beacon text, then Ctrl-C back to
@@ -363,6 +432,7 @@ password hidden.
 | `js/kpc3.js` | Firmware parameter lists, `DISPLAY` parsing, APRS coordinates, form validation, the commands of every mode, reading a configuration back into the form, the restore translation (from `kpc3lib.py`, `kpc3-setup.py`, `kpc3-backup.py`) |
 | `js/tnc.js` | The serial line and the TNC protocol (find, autobaud, commands, reset, factory reset, NEWUSER), and the operations: setup, beacon only, transmit beacon, remote control, backup, restore, clock |
 | `js/app.js` | The user interface: wizard, map, terminal, monitor, tools |
+| `js/symbols.js`, `img/` | APRS symbol images ([aprs.fi symbol set](https://github.com/hessu/aprs-symbols)) and the symbol picker |
 | `tests/` | Node tests and `fake-tnc.mjs`, a simulated TNC |
 | `tools/screenshots.mjs` | Regenerates `docs/screenshots/` |
 
@@ -415,8 +485,8 @@ CHROME=/path/to/chrome node tools/screenshots.mjs
 The page is published on GitHub Pages by
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to
 `main` that changes `web/`: it runs the tests, then publishes `index.html`,
-`style.css` and `js/` (not the tests, tools or screenshots). Any other static
-web server over HTTPS works too; there is nothing to build.
+`style.css`, `js/` and `img/` (not the tests, tools or screenshots). Any
+other static web server over HTTPS works too; there is nothing to build.
 
 ## Limitations
 

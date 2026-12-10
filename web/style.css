@@ -219,3 +219,37 @@ fieldset.remote legend { font-weight: 600; padding: 0 .3rem; }
 #setup-log-wrap { margin-top: 1.5rem; }
 .heard td:nth-child(-n+3) { white-space: nowrap; }
 #tools-log { max-height: 12rem; margin: 0 0 1.25rem; }
+
+/* Beacon slots */
+fieldset.slot { border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem 1rem 1rem; margin: 1rem 0 0; }
+fieldset.slot legend { font-weight: 600; padding: 0 .3rem; }
+fieldset.slot.off { padding-bottom: .75rem; }
+fieldset.slot > label:not(.check) { display: flex; flex-direction: column; gap: .25rem; font-weight: 500; max-width: 32rem; }
+.map-wrap { margin: .5rem 0 0; }
+.map-tools label.inline { display: inline-flex; align-items: center; gap: .4rem; font-weight: 500; }
+.label-like { display: flex; flex-direction: column; gap: .25rem; font-weight: 500; }
+
+/* APRS symbols */
+.sym { display: inline-block; flex: none; background-repeat: no-repeat; vertical-align: middle; }
+.sym-field { display: flex; }
+.sym-btn { display: inline-flex; align-items: center; gap: .5rem; text-align: left; font-weight: normal; }
+.map-sym { display: inline-flex; align-items: center; gap: 2px; }
+.map-sym b { font: 600 11px/1 system-ui, sans-serif; background: #fff; color: #000; border-radius: 3px; padding: 1px 3px;
+  box-shadow: 0 0 2px rgba(0, 0, 0, .5); }
+.sym-dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; width: min(46rem, 95vw);
+  background: var(--panel); color: var(--text); }
+.sym-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+.sym-dialog form { padding: 1rem 1.25rem; }
+.sym-dialog header { display: flex; justify-content: space-between; align-items: center; }
+.sym-dialog header h3 { margin: 0; }
+.sym-dialog header button { border: 0; background: none; font-size: 1.4rem; line-height: 1; cursor: pointer; color: inherit; }
+.sym-tabs { display: flex; gap: .25rem; margin: .75rem 0; flex-wrap: wrap; }
+.sym-tabs button.on { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.sym-pane { max-height: 60vh; overflow: auto; }
+.sym-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .35rem; }
+.sym-list button { display: flex; align-items: center; gap: .6rem; text-align: left; padding: .35rem .5rem; font-weight: normal; }
+.sym-list code { opacity: .7; }
+.sym-grid { display: grid; grid-template-columns: repeat(auto-fill, 2.75rem); gap: .3rem; margin-top: .5rem; }
+.sym-grid button { padding: .3rem; display: flex; justify-content: center; }
+.sym-dialog label { font-weight: 500; }
+.sym-dialog input[name=overlay] { width: 3rem; }
